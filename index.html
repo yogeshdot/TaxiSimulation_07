@@ -1,0 +1,3101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Namma Ride Chennai — Realistic 3D Chennai City Driving Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            font-family: 'Inter', sans-serif; background-color: #0b1120; color: #f8fafc;
+        }
+        #game-canvas {
+            display: block; width: 100%; height: 100%; touch-action: none;
+        }
+        #full-map-canvas { touch-action: none; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        .glass {
+            background: rgba(15, 23, 42, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+        }
+        @keyframes slideUp {
+            from { transform: translateY(110%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slide-up { animation: slideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 18px rgba(16, 185, 129, 0.45); }
+            50% { box-shadow: 0 0 32px rgba(16, 185, 129, 0.85); }
+        }
+        .pulse-online { animation: pulseGlow 2s infinite; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.6); border-radius: 999px; }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- 3D Three.js Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- TOP DRIVER HUD BAR -->
+    <div class="fixed top-0 left-0 right-0 z-20 p-2.5 sm:p-4 flex items-start justify-between pointer-events-none gap-2">
+        
+        <!-- Top-Left: Real-Geometry GPS Minimap, Road Name & Neighbourhood -->
+        <div class="glass rounded-2xl p-2 sm:p-2.5 flex flex-col items-center pointer-events-auto shadow-xl">
+            <div id="map-open-button" class="relative w-28 h-28 sm:w-36 sm:h-36 rounded-xl overflow-hidden bg-slate-950 border border-slate-700/80 cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-sky-400" role="button" tabindex="0" aria-label="Open the full Chennai map" aria-expanded="false" title="Click to open the full Chennai map">
+                <canvas id="minimap-canvas" class="w-full h-full block"></canvas>
+                <div class="absolute top-1 left-1 right-1 text-[8px] sm:text-[9px] font-bold text-center bg-slate-950/80 text-sky-300 rounded px-1 py-0.5 truncate" id="hud-road-label">
+                    ARCOT ROAD
+                </div>
+                <div class="absolute bottom-1 left-1 right-1 text-[9px] sm:text-[10px] font-extrabold text-center bg-slate-900/90 text-emerald-400 rounded px-1 py-0.5 truncate" id="hud-zone-label">
+                    PORUR JUNCTION
+                </div>
+            </div>
+            <div class="mt-1.5 flex items-center justify-between w-full px-1 text-[10px] sm:text-xs font-semibold text-slate-300">
+                <span class="flex items-center gap-1 truncate max-w-[95px] sm:max-w-[115px]">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block shrink-0"></span>
+                    <span id="hud-vehicle-badge" class="truncate">Chennai Scooty</span>
+                </span>
+                <span id="hud-elevation-badge" class="mono text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-amber-300">GND</span>
+            </div>
+        </div>
+
+        <!-- Top-Center: Active Mission / Ride Countdown & Live Projected Payout -->
+        <div id="active-ride-top-banner" class="hidden glass rounded-2xl px-3.5 py-2 sm:px-5 sm:py-3 flex flex-col items-center pointer-events-auto shadow-2xl border-emerald-500/40 max-w-[240px] sm:max-w-md">
+            <div class="flex items-center gap-1.5 text-[10px] sm:text-xs uppercase tracking-wider font-bold text-slate-400">
+                <span id="ride-type-badge" class="px-2 py-0.5 rounded-full bg-indigo-500/25 text-indigo-300">PASSENGER</span>
+                <span id="ride-phase-badge" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">PICKUP</span>
+                <span id="ride-dist-remaining" class="mono text-slate-200">1.2 km</span>
+            </div>
+            <div class="text-xs sm:text-sm font-bold text-white mt-1 text-center truncate w-full" id="ride-destination-title">
+                Porur → Vadapalani
+            </div>
+            <div class="mt-1.5 flex items-center gap-4 border-t border-slate-700/70 pt-1.5 w-full justify-center">
+                <div class="text-center">
+                    <div class="text-[9px] uppercase text-slate-400 font-semibold">Target</div>
+                    <div id="hud-countdown" class="mono text-base sm:text-lg font-extrabold text-white">04:30</div>
+                </div>
+                <div class="h-6 w-[1px] bg-slate-700"></div>
+                <div class="text-center">
+                    <div class="text-[9px] uppercase text-slate-400 font-semibold">Est. Payout</div>
+                    <div id="hud-live-fare" class="mono text-base sm:text-lg font-extrabold text-emerald-400">₹95</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top-Right: Wallet, Fuel Gauge, Smoothness & Garage -->
+        <div class="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <!-- Wallet Pill -->
+                <div class="glass rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 shadow-xl">
+                    <div class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-extrabold text-xs">₹</div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold leading-none">Wallet</div>
+                        <div id="hud-wallet" class="mono text-xs sm:text-base font-extrabold text-white leading-tight">₹250</div>
+                    </div>
+                </div>
+
+                <!-- Garage Button -->
+                <button id="btn-open-garage" class="glass hover:bg-slate-800 active:scale-95 transition rounded-2xl p-2 sm:p-2.5 shadow-xl flex flex-col items-center justify-center text-amber-400 border border-amber-500/30" title="Open Vehicle Garage">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 17h8M8 17a2 2 0 11-4 0 2 2 0 014 0zm8 0a2 2 0 104 0 2 2 0 00-4 0zM3 11l1.5-4.5A2 2 0 016.4 5h11.2a2 2 0 011.9 1.5L21 11m-18 0h18v4a1 1 0 01-1 1h-1m-14 0H4a1 1 0 01-1-1v-4z"/>
+                    </svg>
+                    <span class="text-[8px] font-bold uppercase mt-0.5 text-slate-200">Garage</span>
+                </button>
+            </div>
+
+            <!-- Fuel Gauge Pill -->
+            <div class="glass rounded-2xl px-3 py-1.5 flex items-center gap-2.5 shadow-xl w-40 sm:w-44">
+                <span class="text-sm" title="Fuel Level">⛽</span>
+                <div class="flex-1">
+                    <div class="flex justify-between text-[9px] font-bold uppercase mb-0.5">
+                        <span class="text-slate-400">Fuel</span>
+                        <span id="hud-fuel-text" class="mono text-emerald-400">100%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="hud-fuel-bar" class="h-full bg-emerald-400 transition-all duration-200" style="width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Smoothness Telemetry Card -->
+            <div class="glass rounded-2xl px-3 py-1.5 flex items-center gap-2.5 shadow-xl">
+                <div class="relative w-9 h-9 flex items-center justify-center">
+                    <svg class="w-9 h-9 -rotate-90" viewBox="0 0 36 36">
+                        <path class="text-slate-700" stroke-width="3.5" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+                        <path id="smoothness-arc" class="text-emerald-400 transition-all duration-200" stroke-dasharray="100, 100" stroke-width="3.5" stroke-linecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+                    </svg>
+                    <span id="hud-smoothness-val" class="mono absolute text-[11px] font-extrabold text-white">100</span>
+                </div>
+                <div class="text-right">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Smoothness</div>
+                    <div id="hud-smoothness-status" class="text-[10px] font-bold text-emerald-400">Optimal (+15%)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="map-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
+        <div class="glass w-full max-w-6xl h-[90vh] rounded-2xl p-3 sm:p-5 shadow-2xl flex flex-col">
+            <div class="flex items-center justify-between gap-3 pb-3">
+                <div>
+                    <h2 id="map-modal-title" class="text-base sm:text-lg font-black text-white">Chennai road map</h2>
+                    <p class="text-[10px] sm:text-xs text-slate-400">All roads, junctions, flyovers and petrol stations</p>
+                </div>
+                <button id="btn-close-map" type="button" class="shrink-0 p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold" aria-label="Close map">✕</button>
+            </div>
+            <canvas id="full-map-canvas" class="w-full flex-1 min-h-0 rounded-xl bg-slate-950"></canvas>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 pt-3 text-[10px] sm:text-xs text-slate-300">
+                <span><span class="text-slate-500">━</span> Roads</span>
+                <span><span class="text-amber-400">━</span> Flyovers</span>
+                <span><span class="text-orange-400">■</span> Petrol stations</span>
+                <span><span class="text-sky-400">▲</span> You</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- REFUEL PROMPT BANNER (Appears when stopped inside a Chennai Petrol Bunk) -->
+    <div id="refuel-banner" class="hidden fixed top-40 left-1/2 -translate-x-1/2 z-30 glass rounded-2xl p-3.5 shadow-2xl border border-amber-400/60 flex items-center gap-3 animate-slide-up">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center text-xl">⛽</div>
+        <div>
+            <div id="refuel-station-name" class="text-xs font-black text-white">IndianOil Bunk — Porur</div>
+            <div id="refuel-cost-info" class="text-[11px] text-slate-300">Full Tank: ₹45 (₹101/L)</div>
+        </div>
+        <button id="btn-refuel-now" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-black text-xs uppercase transition">
+            REFUEL
+        </button>
+    </div>
+
+    <!-- TELEMETRY / ECONOMY EVENT TOAST (Clear reason + amount shown) -->
+    <div id="telemetry-toast" class="fixed top-36 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 transition-opacity duration-200">
+        <div id="telemetry-toast-inner" class="px-4 py-1.5 rounded-full bg-rose-600/90 text-white text-xs font-bold shadow-lg border border-rose-400/50">
+            Harsh Braking (-3.0)
+        </div>
+    </div>
+
+    <!-- INCOMING MISSION / RIDE REQUEST CARD -->
+    <div id="incoming-offer-card" class="hidden fixed bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-md glass rounded-3xl p-4 sm:p-5 shadow-2xl border-2 border-emerald-500/60 animate-slide-up">
+        <div class="flex items-center justify-between mb-2">
+            <span id="offer-mission-tag" class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                Passenger Ride
+            </span>
+            <span id="offer-payment-badge" class="px-2.5 py-0.5 rounded-full bg-indigo-500/25 text-indigo-300 text-xs font-bold">UPI • 1 PAX</span>
+        </div>
+
+        <div class="my-3 space-y-2.5">
+            <div class="flex items-start gap-2.5">
+                <div class="mt-1 w-3 h-3 rounded-full bg-emerald-400 ring-4 ring-emerald-400/20 shrink-0"></div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Pickup</div>
+                    <div id="offer-pickup" class="text-sm sm:text-base font-bold text-white">Porur Junction</div>
+                </div>
+            </div>
+            <div class="flex items-start gap-2.5">
+                <div class="mt-1 w-3 h-3 rounded-sm bg-rose-400 ring-4 ring-rose-400/20 shrink-0"></div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Drop Location</div>
+                    <div id="offer-drop" class="text-sm sm:text-base font-bold text-white">Vadapalani Murugan Temple</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 bg-slate-900/80 rounded-2xl p-2.5 text-center border border-slate-700/60 mb-3">
+            <div>
+                <div class="text-[10px] text-slate-400 uppercase font-bold">Est. Payout</div>
+                <div id="offer-fare" class="mono text-base sm:text-lg font-black text-emerald-400">₹115</div>
+            </div>
+            <div class="border-x border-slate-700/70">
+                <div class="text-[10px] text-slate-400 uppercase font-bold">Distance</div>
+                <div id="offer-distance" class="mono text-base sm:text-lg font-extrabold text-white">4.8 km</div>
+            </div>
+            <div>
+                <div class="text-[10px] text-slate-400 uppercase font-bold">Target Time</div>
+                <div id="offer-time" class="mono text-base sm:text-lg font-extrabold text-amber-300">04:30</div>
+            </div>
+        </div>
+
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-3">
+            <div id="offer-timer-bar" class="h-full bg-emerald-400 transition-all duration-100" style="width: 100%;"></div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+            <button id="btn-decline-ride" class="col-span-1 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-300 font-bold text-sm transition">
+                Skip
+            </button>
+            <button id="btn-accept-ride" class="col-span-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/30 transition">
+                ACCEPT MISSION
+            </button>
+        </div>
+    </div>
+
+    <!-- 4-DIGIT BOARDING / PARCEL VERIFICATION OVERLAY -->
+    <div id="pin-boarding-modal" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border border-emerald-500/40 animate-slide-up">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-3">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+            </div>
+            <h3 id="boarding-title" class="text-lg font-black text-white">Pickup Reached!</h3>
+            <p id="boarding-subtitle" class="text-xs text-slate-400 mt-1">Verify 4-digit OTP PIN to begin trip</p>
+            <div class="my-4 bg-slate-900/90 border border-slate-700 rounded-2xl py-3 px-4">
+                <div class="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Verification PIN</div>
+                <div id="boarding-pin-code" class="mono text-3xl font-black tracking-[0.35em] text-amber-400 mt-1">4829</div>
+            </div>
+            <button id="btn-start-trip" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/30 transition">
+                START TRIP
+            </button>
+        </div>
+    </div>
+
+    <!-- TRIP COMPLETED SUMMARY CARD -->
+    <div id="trip-summary-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass rounded-3xl p-6 max-w-md w-full shadow-2xl border border-emerald-500/40 animate-slide-up">
+            <div class="text-center">
+                <span id="summary-badge" class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-extrabold uppercase tracking-wider">Mission Completed</span>
+                <div class="mt-2 text-slate-400 text-xs font-semibold" id="summary-route-label">Porur → Vadapalani</div>
+                <div id="summary-final-payout" class="mono text-4xl font-black text-emerald-400 mt-1">₹115</div>
+            </div>
+
+            <div class="mt-4 bg-slate-900/85 rounded-2xl p-4 space-y-2 text-sm border border-slate-700/70">
+                <div class="flex justify-between text-slate-300">
+                    <span>Base Fare + Challenge Bonus</span>
+                    <span id="summary-base-fare" class="mono font-bold text-white">₹100</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                    <span>Time Variance (<span id="summary-time-taken">04:10</span>)</span>
+                    <span id="summary-time-delta" class="mono font-bold text-emerald-400">On Time (₹0)</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                    <span>Smoothness (<span id="summary-smooth-score">95</span>/100)</span>
+                    <span id="summary-smooth-delta" class="mono font-bold text-emerald-400">+₹15 (1.15x)</span>
+                </div>
+                <div class="flex justify-between text-slate-300 border-t border-slate-800 pt-2">
+                    <span>Traffic Challans This Trip</span>
+                    <span id="summary-challan-delta" class="mono font-bold text-slate-400">₹0</span>
+                </div>
+            </div>
+
+            <div class="mt-4 bg-slate-900/60 rounded-2xl p-3 border border-slate-800">
+                <div class="flex justify-between text-xs font-bold mb-1.5">
+                    <span class="text-slate-400">Next Tier: <span id="summary-next-vehicle" class="text-amber-300">City Commuter Bike</span></span>
+                    <span id="summary-progress-text" class="mono text-slate-300">₹365 / ₹1,200</span>
+                </div>
+                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="summary-progress-bar" class="h-full bg-amber-400 transition-all duration-500" style="width: 30%;"></div>
+                </div>
+            </div>
+
+            <button id="btn-close-summary" class="mt-5 w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-base transition">
+                CONTINUE DRIVING
+            </button>
+        </div>
+    </div>
+
+    <!-- GARAGE & VEHICLE PROGRESSION MODAL -->
+    <div id="garage-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+        <div class="glass rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-700">
+            <div class="p-4 sm:p-6 border-b border-slate-800 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-black text-white">Namma Ride Chennai Garage</h2>
+                    <p class="text-xs sm:text-sm text-slate-400">Upgrade from 110cc Scooty to 40-Seater Ashok Leyland City Express Bus</p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <div class="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 mono font-extrabold text-sm">
+                        Wallet: <span id="garage-wallet-display">₹250</span>
+                    </div>
+                    <button id="btn-close-garage" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+                </div>
+            </div>
+
+            <div id="garage-vehicle-list" class="p-4 sm:p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM DRIVER CONTROLS & SPEEDOMETER BAR -->
+    <div class="fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-4 flex items-end justify-between pointer-events-none">
+        
+        <!-- Left Touch Controls -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="touch-left" class="glass active:bg-emerald-500/30 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg">
+                ◀
+            </button>
+            <button id="touch-right" class="glass active:bg-emerald-500/30 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg">
+                ▶
+            </button>
+        </div>
+
+        <!-- Center Duty Toggle, Digital Speedometer & Utility Controls -->
+        <div class="flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <button id="btn-duty-toggle" class="px-6 py-2.5 sm:px-8 sm:py-3 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm tracking-wider uppercase shadow-xl pulse-online transition">
+                GO ONLINE
+            </button>
+
+            <div class="glass rounded-2xl px-3 py-1.5 sm:px-4 sm:py-2 flex items-center gap-2 sm:gap-3 shadow-xl">
+                <div class="text-center">
+                    <span id="hud-speed" class="mono text-lg sm:text-2xl font-black text-white">0</span>
+                    <span class="text-[9px] font-bold text-slate-400 uppercase ml-0.5">km/h</span>
+                </div>
+                <div class="h-5 w-[1px] bg-slate-700"></div>
+                <button id="btn-horn" class="px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-90 text-amber-300 text-xs font-extrabold border border-amber-500/40 transition" title="Horn (H)">
+                    📯 HORN
+                </button>
+                <button id="btn-camera" class="px-2 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-600/50 transition" title="Switch Camera View (C)">
+                    🎥 CAM
+                </button>
+                <button id="btn-time-cycle" class="px-2 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold border border-slate-600/50 transition" title="Toggle Chennai Time of Day (T)">
+                    ☀️ DAY
+                </button>
+            </div>
+        </div>
+
+        <!-- Right Touch Controls -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="touch-brake" class="glass active:bg-rose-500/40 active:border-rose-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-rose-400 font-black shadow-lg">
+                <span class="text-xs">BRAKE</span>
+                <span class="text-[9px] text-slate-400">REV</span>
+            </button>
+            <button id="touch-gas" class="glass active:bg-emerald-500/40 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-emerald-400 font-black shadow-lg">
+                <span class="text-xs">GAS</span>
+                <span class="text-[9px] text-slate-400">GO</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- OPENSTREETMAP / ODbL ATTRIBUTION & DESKTOP CONTROLS -->
+    <div class="fixed bottom-1 left-2 z-10 text-[9px] text-slate-300/85 bg-slate-950/60 px-2 py-0.5 rounded pointer-events-auto">
+        Map geometry &amp; road topology © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" class="underline text-sky-300">OpenStreetMap contributors</a> (ODbL)
+    </div>
+    <div class="hidden lg:flex fixed bottom-1 right-3 z-10 text-[9px] text-slate-400/90 gap-2.5 pointer-events-none">
+        <span>[W/S] Gas/Brake</span>
+        <span>[A/D] Steer</span>
+        <span>[H] Horn</span>
+        <span>[C] Camera</span>
+        <span>[T] Day/Dusk</span>
+    </div>
+
+    <script>
+    /**
+     * ============================================================================
+     * NAMMA RIDE CHENNAI — REALISTIC CHENNAI CITY DRIVING SIMULATOR
+     * ============================================================================
+     * Geographic Coordinate System:
+     *   Origin (0, 0) = Kathipara Junction & Cloverleaf Flyover (13.0067° N, 80.2006° E)
+     *   Scale: 1 game unit = 12.5 meters (covers ~24 km E-W from Poonamallee to T. Nagar
+     *          and ~22 km N-S from Anna Nagar / Koyambedu to Tambaram).
+     *   Left-Hand Traffic (LHT): All vehicles drive on the LEFT lane of every road.
+     *   Map Data Attribution: © OpenStreetMap contributors, licensed under ODbL.
+     */
+
+    // ============================================================================
+    // 1. CONFIGURABLE ECONOMY, FUEL & PENALTY PARAMETERS
+    // ============================================================================
+    const ECONOMY_CONFIG = {
+        startingWalletINR: 250,         // Fair starting cash so players can refuel & learn
+        petrolPricePerLitreINR: 101,    // Authentic Chennai petrol rate
+        basePickupFeeINR: 45,
+        perKmRateINR: 14,
+        deliveryBonusMult: 1.15,
+        rushHourBonusMult: 1.30,
+        longDistanceBonusMult: 1.25,
+        // Fair, non-repeating incident deductions (deducted once per distinct event with cooldown)
+        redLightChallanINR: 35,
+        collisionDeductionINR: 25,
+        incidentCooldownSec: 5.0,
+        // Late penalty: gentle 5% per late minute, capped at 35% (never wipes out payout)
+        latePenaltyPerMin: 0.05,
+        maxLatePenaltyCap: 0.35,
+        // Fuel consumption multiplier (calibrated so 1 full tank lasts ~25–35 minutes of driving)
+        fuelBurnScale: 0.0022
+    };
+
+    // ============================================================================
+    // 2. 7-TIER VEHICLE CATALOG (With Tank Capacity & Fuel Economy)
+    // ============================================================================
+    const VEHICLE_CATALOG = [
+        {
+            id: 'tier1_scooty',
+            tier: 1,
+            name: 'Chennai Scooty',
+            subtitle: '110cc Gearless • Agile Metro Gap-Filtering',
+            price: 0,
+            pax: 1,
+            fareMult: 1.00,
+            topSpeedKmh: 68,
+            accelRate: 15.0,
+            brakeRate: 23.0,
+            turnRate: 2.65,
+            width: 0.78,
+            length: 1.85,
+            height: 1.15,
+            color: 0x0789e8,
+            leanAngleMax: 0.42,
+            isTwoWheeler: true,
+            tankLitres: 5.5,
+            kmPerLitre: 48
+        },
+        {
+            id: 'tier2_bike',
+            tier: 2,
+            name: 'City Commuter Bike',
+            subtitle: '150cc Street • Rapid Bypass & GST Express',
+            price: 1200,
+            pax: 1,
+            fareMult: 1.25,
+            topSpeedKmh: 92,
+            accelRate: 18.5,
+            brakeRate: 26.0,
+            turnRate: 2.45,
+            width: 0.82,
+            length: 2.05,
+            height: 1.20,
+            color: 0xef4444,
+            leanAngleMax: 0.48,
+            isTwoWheeler: true,
+            tankLitres: 12.0,
+            kmPerLitre: 45
+        },
+        {
+            id: 'tier3_auto',
+            tier: 3,
+            name: 'Chennai Yellow Auto',
+            subtitle: '3-Wheeler • Share Auto & Short-Hop Specialist',
+            price: 3500,
+            pax: 3,
+            fareMult: 1.65,
+            topSpeedKmh: 64,
+            accelRate: 13.5,
+            brakeRate: 20.0,
+            turnRate: 2.35,
+            width: 1.38,
+            length: 2.65,
+            height: 1.75,
+            color: 0xfacc15,
+            leanAngleMax: 0.10,
+            isTwoWheeler: false,
+            tankLitres: 10.5,
+            kmPerLitre: 28
+        },
+        {
+            id: 'tier4_minicab',
+            tier: 4,
+            name: 'Mini Cab (Hatchback)',
+            subtitle: 'AC Compact • T. Nagar & Vadapalani Feeder',
+            price: 9000,
+            pax: 4,
+            fareMult: 2.30,
+            topSpeedKmh: 108,
+            accelRate: 17.0,
+            brakeRate: 25.0,
+            turnRate: 1.95,
+            width: 1.74,
+            length: 3.75,
+            height: 1.52,
+            color: 0xf8fafc,
+            leanAngleMax: 0.04,
+            isTwoWheeler: false,
+            tankLitres: 35.0,
+            kmPerLitre: 19
+        },
+        {
+            id: 'tier5_sedan',
+            tier: 5,
+            name: 'Comfort Sedan',
+            subtitle: 'Dzire/Etios Style • DLF Porur & Anna Salai',
+            price: 18000,
+            pax: 4,
+            fareMult: 3.00,
+            topSpeedKmh: 124,
+            accelRate: 18.5,
+            brakeRate: 27.0,
+            turnRate: 1.85,
+            width: 1.80,
+            length: 4.30,
+            height: 1.52,
+            color: 0x94a3b8,
+            leanAngleMax: 0.03,
+            isTwoWheeler: false,
+            tankLitres: 42.0,
+            kmPerLitre: 17
+        },
+        {
+            id: 'tier6_van',
+            tier: 6,
+            name: 'Group Traveller Van',
+            subtitle: '12-Seater • IT Corridor & Parcel Logistics',
+            price: 35000,
+            pax: 12,
+            fareMult: 4.80,
+            topSpeedKmh: 94,
+            accelRate: 13.0,
+            brakeRate: 19.0,
+            turnRate: 1.45,
+            width: 2.08,
+            length: 5.40,
+            height: 2.35,
+            color: 0xe2e8f0,
+            leanAngleMax: 0.02,
+            isTwoWheeler: false,
+            tankLitres: 60.0,
+            kmPerLitre: 11
+        },
+        {
+            id: 'tier7_bus',
+            tier: 7,
+            name: 'City Express Bus',
+            subtitle: 'Ashok Leyland Viking • 40-Seater Trunk Corridor',
+            price: 75000,
+            pax: 40,
+            fareMult: 8.50,
+            topSpeedKmh: 78,
+            accelRate: 10.0,
+            brakeRate: 16.0,
+            turnRate: 1.05,
+            width: 2.48,
+            length: 9.60,
+            height: 3.10,
+            color: 0xdc2626,
+            leanAngleMax: 0.015,
+            isTwoWheeler: false,
+            tankLitres: 160.0,
+            kmPerLitre: 5.5
+        }
+    ];
+
+    // ============================================================================
+    // 3. REAL CHENNAI GEOGRAPHY: NODES, NEIGHBOURHOODS & ROAD GRAPH (OSM-ALIGNED)
+    // ============================================================================
+    // Coordinates projected from real lat/lng centered on Kathipara (0, 0):
+    // North = -Z, South = +Z, West = -X, East = +X.
+    const CHENNAI_NODES = {
+        poonamallee:   { id: 'poonamallee',   name: 'Poonamallee Bus Terminus',        area: 'Poonamallee',   x: -980, z: -360, landmark: 'terminus', busy: 0.75 },
+        poonamallee_bus_stand: { id: 'poonamallee_bus_stand', name: 'Poonamallee Bus Stand', area: 'Poonamallee Bus Stand', x: -1010, z: -335, landmark: 'bus_terminal', busy: 0.9 },
+        koyambedu:     { id: 'koyambedu',     name: 'Koyambedu CMBT & Market',         area: 'Koyambedu',     x: -110, z: -560, landmark: 'cmbt',     busy: 1.00 },
+        koyambedu_bus_stand: { id: 'koyambedu_bus_stand', name: 'Koyambedu CMBT Bus Stand', area: 'Koyambedu Bus Stand', x: -190, z: -545, landmark: 'bus_terminal', busy: 1.00 },
+        anna_nagar:    { id: 'anna_nagar',    name: 'Anna Nagar Roundtana',            area: 'Anna Nagar',    x: -40,  z: -780, landmark: 'tower',    busy: 0.80 },
+        vadapalani:    { id: 'vadapalani',    name: 'Vadapalani Temple & Forum Mall',  area: 'Vadapalani',    x: 40,   z: -330, landmark: 'temple',   busy: 1.00 },
+        kodambakkam:   { id: 'kodambakkam',   name: 'Kodambakkam Bridge & Liberty',    area: 'Kodambakkam',   x: 240,  z: -310, landmark: 'bridge',   busy: 0.85 },
+        t_nagar:       { id: 't_nagar',       name: 'T. Nagar Panagal Park & Ranganathan', area: 'T. Nagar',  x: 340,  z: -160, landmark: 'market',   busy: 1.00 },
+        ashok_nagar:   { id: 'ashok_nagar',   name: 'Ashok Nagar Pillar & 100ft Rd',   area: 'Ashok Nagar',   x: 70,   z: -150, landmark: 'pillar',   busy: 0.85 },
+        porur:         { id: 'porur',         name: 'Porur Junction & DLF Cybercity',  area: 'Porur',         x: -470, z: -180, landmark: 'itpark',   busy: 1.00 },
+        iyyappanthangal: { id: 'iyyappanthangal', name: 'Iyyappanthangal Junction', area: 'Iyyappanthangal', x: -720, z: -270, landmark: 'market', busy: 0.75 },
+        kundrathur:    { id: 'kundrathur',    name: 'Kundrathur Murugan Temple Rd',    area: 'Kundrathur',    x: -760, z: 180,  landmark: 'hilltemple', busy: 0.65 },
+        kathipara:     { id: 'kathipara',     name: 'Kathipara Cloverleaf Interchange',area: 'Kathipara',     x: 0,    z: 0,    landmark: 'cloverleaf', busy: 1.00 },
+        saidapet:      { id: 'saidapet',      name: 'Saidapet Anna Salai & Metro',     area: 'Saidapet',      x: 280,  z: 40,   landmark: 'metro',    busy: 0.85 },
+        pallavaram:    { id: 'pallavaram',    name: 'Pallavaram GST & Airport Approach', area: 'Pallavaram',  x: -220, z: 460,  landmark: 'airport',  busy: 0.85 },
+        tambaram:      { id: 'tambaram',      name: 'Tambaram Flyover, MCC & MEPZ',    area: 'Tambaram',    x: -420, z: 860, landmark: 'station',  busy: 1.00 },
+        tambaram_bus_stand: { id: 'tambaram_bus_stand', name: 'Tambaram Bus Stand', area: 'Tambaram Bus Stand', x: -380, z: 900, landmark: 'bus_terminal', busy: 0.95 }
+    };
+
+    // Real Chennai Arterial Road Connections (bidirectional graph edges)
+    const CHENNAI_ROADS = [
+        // Poonamallee High Road / Chennai-Bangalore Highway (NH-48)
+        { from: 'poonamallee', to: 'koyambedu',   name: 'Poonamallee High Rd (NH-48)', width: 22, lanes: 4, speedKmh: 55, hasMetro: false },
+        // 100 Feet Inner Ring Road (Anna Nagar -> Koyambedu -> Vadapalani -> Ashok Nagar -> Kathipara)
+        { from: 'anna_nagar',  to: 'koyambedu',   name: '100 Feet Inner Ring Rd',       width: 24, lanes: 4, speedKmh: 50, hasMetro: true },
+        { from: 'koyambedu',   to: 'vadapalani',  name: '100 Feet Inner Ring Rd',       width: 24, lanes: 4, speedKmh: 50, hasMetro: true },
+        { from: 'vadapalani',  to: 'ashok_nagar', name: 'Jawaharlal Nehru Salai',     width: 24, lanes: 4, speedKmh: 50, hasMetro: true },
+        { from: 'ashok_nagar', to: 'kathipara',   name: 'Inner Ring Rd South',        width: 24, lanes: 4, speedKmh: 50, hasMetro: true },
+        // Arcot Road (Porur <-> Vadapalani <-> Kodambakkam)
+        { from: 'porur',       to: 'vadapalani',  name: 'Arcot Road (NSK Salai)',       width: 19, lanes: 4, speedKmh: 42, hasBarricades: true },
+        { from: 'vadapalani',  to: 'kodambakkam', name: 'Arcot Road (Kodambakkam)',     width: 18, lanes: 4, speedKmh: 40, hasMetro: false },
+        // Mount-Poonamallee Road, through Iyyappanthangal
+        { from: 'poonamallee', to: 'iyyappanthangal', name: 'Mount-Poonamallee Rd',    width: 20, lanes: 4, speedKmh: 48, hasMetro: false },
+        { from: 'iyyappanthangal', to: 'porur', name: 'Mount-Poonamallee Rd',          width: 20, lanes: 4, speedKmh: 48, hasMetro: false },
+        { from: 'porur',       to: 'kathipara',   name: 'Mount-Poonamallee Rd',         width: 20, lanes: 4, speedKmh: 48, hasMetro: false },
+        // Chennai Bypass connection shown on the Porur-centered route map
+        { from: 'porur',       to: 'koyambedu',   name: 'Chennai Bypass (NH-32)',       width: 20, lanes: 4, speedKmh: 55, hasMetro: false },
+        // Kundrathur Road & Chennai Bypass South Link (Porur <-> Kundrathur <-> Pallavaram)
+        { from: 'porur',       to: 'kundrathur',  name: 'Kundrathur Main Rd',           width: 17, lanes: 2, speedKmh: 45, hasMetro: false },
+        { from: 'kundrathur',  to: 'pallavaram',  name: 'Chennai Bypass South Link',   width: 17, lanes: 2, speedKmh: 45, hasMetro: false },
+        // T. Nagar & Kodambakkam Connecting Roads (Usman Rd / North Boag / G.N. Chetty)
+        { from: 'kodambakkam', to: 't_nagar',     name: 'North Usman Rd / Kodambakkam', width: 17, lanes: 2, speedKmh: 36, hasMetro: false },
+        { from: 'ashok_nagar', to: 't_nagar',     name: 'South Usman / Mambalam Rd',    width: 17, lanes: 2, speedKmh: 36, hasMetro: false },
+        { from: 't_nagar',     to: 'saidapet',    name: 'Anna Salai / G.N. Chetty Link',width: 22, lanes: 4, speedKmh: 45, hasMetro: true },
+        // Anna Salai & GST Road / NH-32 (Saidapet <-> Kathipara <-> Pallavaram <-> Tambaram)
+        { from: 'saidapet',    to: 'kathipara',   name: 'Anna Salai (Mount Rd)',        width: 24, lanes: 4, speedKmh: 50, hasMetro: true },
+        { from: 'kathipara',   to: 'pallavaram',  name: 'GST Road / NH-32',             width: 26, lanes: 6, speedKmh: 60, hasMetro: true },
+        { from: 'pallavaram',  to: 'tambaram',    name: 'GST Road / NH-32',             width: 26, lanes: 6, speedKmh: 60, hasMetro: false },
+        // Bus terminals are connected to the paved network by short access roads.
+        { from: 'poonamallee', to: 'poonamallee_bus_stand', name: 'Poonamallee Bus Stand Access', width: 14, lanes: 2, speedKmh: 20, hasMetro: false },
+        { from: 'koyambedu',   to: 'koyambedu_bus_stand',   name: 'CMBT Bus Stand Access',        width: 14, lanes: 2, speedKmh: 20, hasMetro: false },
+        { from: 'tambaram',    to: 'tambaram_bus_stand',    name: 'Tambaram Bus Stand Access',    width: 14, lanes: 2, speedKmh: 20, hasMetro: false }
+    ];
+
+    // Multi-Level Flyovers & Elevated Bridges (Separate Y-elevation deck + drivable ramps!)
+    // Vehicles on a flyover deck drive at y = deckHeight, completely clear of ground traffic at y = 0.
+    const FLYOVER_STRUCTURES = [
+        {
+            id: 'kathipara_ew',
+            name: 'Kathipara Flyover (Mount-Poonamallee ↔ Anna Salai)',
+            x1: -115, z1: -44, x2: 115, z2: 17,
+            width: 13, deckHeight: 7.2, rampRatio: 0.28
+        },
+        {
+            id: 'kathipara_ns',
+            name: 'Kathipara Upper Deck (Inner Ring Rd ↔ GST Rd)',
+            x1: 22, z1: -115, x2: -55, z2: 115,
+            width: 12, deckHeight: 11.8, rampRatio: 0.28
+        },
+        {
+            id: 'koyambedu_flyover',
+            name: 'CMBT 1.15km Grade Separator',
+            x1: -128, z1: -640, x2: -86, z2: -475,
+            width: 13, deckHeight: 6.8, rampRatio: 0.26
+        },
+        {
+            id: 'vadapalani_flyover',
+            name: 'Vadapalani 100ft Rd Junction Flyover',
+            x1: 12, z1: -410, x2: 52, z2: -255,
+            width: 12, deckHeight: 6.5, rampRatio: 0.26
+        },
+        {
+            id: 'porur_flyover',
+            name: 'Porur MGR Flyover (Mount-Poonamallee Rd)',
+            x1: -555, z1: -212, x2: -385, z2: -148,
+            width: 12, deckHeight: 6.5, rampRatio: 0.26
+        },
+        {
+            id: 'tambaram_flyover',
+            name: 'Tambaram GST / Sanatorium Flyover',
+            x1: -365, z1: 750, x2: -455, z2: 930,
+            width: 13, deckHeight: 6.8, rampRatio: 0.26
+        }
+    ];
+
+    // Chennai Petrol Bunks (IndianOil, Bharat Petroleum, HP) placed along real corridors
+    const PETROL_STATIONS = [
+        { id: 'bunk_porur',      brand: 'IndianOil (IOCL)',    area: 'Porur – Arcot Rd',        x: -365, z: -205 },
+        { id: 'bunk_koyambedu',  brand: 'Bharat Petroleum',    area: 'Koyambedu – 100ft Rd',    x: -145, z: -485 },
+        { id: 'bunk_tnagar',     brand: 'Hindustan Petroleum', area: 'T. Nagar – Anna Salai',   x: 315,  z: -60  },
+        { id: 'bunk_pallavaram', brand: 'IndianOil COCO',      area: 'Pallavaram – GST Rd',     x: -255, z: 520  }
+    ];
+
+    // Build adjacency graph for AI navigation & shortest-path GPS routing
+    const ADJACENCY = {};
+    Object.keys(CHENNAI_NODES).forEach(k => { ADJACENCY[k] = []; });
+    CHENNAI_ROADS.forEach(road => {
+        const a = CHENNAI_NODES[road.from];
+        const b = CHENNAI_NODES[road.to];
+        const dist = Math.hypot(b.x - a.x, b.z - a.z);
+        ADJACENCY[road.from].push({ to: road.to, road, dist });
+        ADJACENCY[road.to].push({ to: road.from, road, dist });
+    });
+
+    // Dijkstra shortest path between two Chennai nodes for realistic GPS minimap routing
+    function findShortestNodePath(startId, endId) {
+        if (startId === endId) return [CHENNAI_NODES[startId]];
+        const dist = {};
+        const prev = {};
+        const unvisited = new Set(Object.keys(CHENNAI_NODES));
+        unvisited.forEach(id => { dist[id] = Infinity; });
+        dist[startId] = 0;
+
+        while (unvisited.size > 0) {
+            let u = null;
+            unvisited.forEach(id => {
+                if (u === null || dist[id] < dist[u]) u = id;
+            });
+            if (u === endId || dist[u] === Infinity) break;
+            unvisited.delete(u);
+
+            for (const edge of ADJACENCY[u]) {
+                if (!unvisited.has(edge.to)) continue;
+                const alt = dist[u] + edge.dist;
+                if (alt < dist[edge.to]) {
+                    dist[edge.to] = alt;
+                    prev[edge.to] = u;
+                }
+            }
+        }
+
+        const path = [];
+        let curr = endId;
+        while (curr) {
+            path.unshift(CHENNAI_NODES[curr]);
+            curr = prev[curr];
+        }
+        return path.length > 0 ? path : [CHENNAI_NODES[startId], CHENNAI_NODES[endId]];
+    }
+
+    // ============================================================================
+    // 4. FARE CALCULATOR (FAIR & BALANCED ECONOMY)
+    // ============================================================================
+    const FareCalculator = {
+        calculatePayout(baseFare, targetMinutes, actualMinutes, smoothnessScore) {
+            const clampedScore = Math.max(0, Math.min(100, smoothnessScore));
+            const lateMins = Math.max(0, actualMinutes - targetMinutes);
+            const latePenaltyRate = Math.min(ECONOMY_CONFIG.maxLatePenaltyCap, ECONOMY_CONFIG.latePenaltyPerMin * lateMins);
+            const timeAdjustedFare = baseFare * (1.0 - latePenaltyRate);
+
+            let smoothMult = 1.0;
+            if (clampedScore >= 90) {
+                smoothMult = 1.10 + 0.05 * ((clampedScore - 90) / 10.0);
+            } else if (clampedScore >= 70) {
+                smoothMult = 1.00;
+            } else {
+                smoothMult = 0.75 + 0.25 * (clampedScore / 70.0);
+            }
+
+            const finalPayout = Math.round(timeAdjustedFare * smoothMult);
+            const timeAdjustedInt = Math.round(timeAdjustedFare);
+
+            return {
+                baseFare,
+                lateMins,
+                latePenaltyINR: baseFare - timeAdjustedInt,
+                smoothnessScore: clampedScore,
+                smoothMult,
+                smoothnessDeltaINR: finalPayout - timeAdjustedInt,
+                finalPayoutINR: finalPayout
+            };
+        }
+    };
+
+    // ============================================================================
+    // 5. SAVE STATE & GARAGE PROGRESSION
+    // ============================================================================
+    const STORAGE_KEY = 'namma_ride_chennai_save_v2';
+    let saveState = {
+        walletINR: ECONOMY_CONFIG.startingWalletINR,
+        equippedId: 'tier1_scooty',
+        unlockedIds: ['tier1_scooty'],
+        completedRides: 0,
+        fuelFraction: 1.0
+    };
+
+    function loadSaveState() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) saveState = { ...saveState, ...JSON.parse(raw) };
+        } catch (e) {}
+    }
+
+    function persistSaveState() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(saveState));
+        } catch (e) {}
+    }
+
+    loadSaveState();
+    function getCurrentVehicle() {
+        return VEHICLE_CATALOG.find(v => v.id === saveState.equippedId) || VEHICLE_CATALOG[0];
+    }
+
+    // ============================================================================
+    // 6. THREE.JS 3D SCENE, FLYOVER GEOMETRY & REAL CHENNAI LANDMARKS
+    // ============================================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x7dd3fc);
+    scene.fog = new THREE.FogExp2(0xbae6fd, 0.0012);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1100);
+
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x334155, 0.88);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+    dirLight.position.set(180, 280, 140);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.camera.near = 10;
+    dirLight.shadow.camera.far = 700;
+    const shadowBound = 240;
+    dirLight.shadow.camera.left = -shadowBound;
+    dirLight.shadow.camera.right = shadowBound;
+    dirLight.shadow.camera.top = shadowBound;
+    dirLight.shadow.camera.bottom = -shadowBound;
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
+    // Chennai Terrain & Porur / Adyar Waterways
+    const groundMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(3200, 3200),
+        new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.94 })
+    );
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.y = 0;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // Porur Lake (West of Porur Junction)
+    const porurLake = new THREE.Mesh(
+        new THREE.CircleGeometry(105, 32),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2, metalness: 0.3 })
+    );
+    porurLake.rotation.x = -Math.PI / 2;
+    porurLake.position.set(-610, 0.015, -150);
+    scene.add(porurLake);
+
+    // Adyar River channel running East-West near Saidapet / Kathipara South
+    const adyarRiver = new THREE.Mesh(
+        new THREE.PlaneGeometry(1400, 28),
+        new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.25 })
+    );
+    adyarRiver.rotation.x = -Math.PI / 2;
+    adyarRiver.rotation.z = 0.14;
+    adyarRiver.position.set(120, 0.015, 135);
+    scene.add(adyarRiver);
+
+    // Procedural Left-Hand Indian Asphalt Road Texture
+    function createRoadTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 1000; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.06)';
+            ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+        }
+        // White edge lines
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(6, 0, 4, 256);
+        ctx.fillRect(246, 0, 4, 256);
+        // Yellow median divider
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(124, 0, 3, 256);
+        ctx.fillRect(130, 0, 3, 256);
+        // Dashed lane markings on left & right carriageways
+        ctx.fillStyle = 'rgba(248,250,252,0.65)';
+        ctx.fillRect(64, 18, 3, 75);
+        ctx.fillRect(64, 148, 3, 75);
+        ctx.fillRect(190, 18, 3, 75);
+        ctx.fillRect(190, 148, 3, 75);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+    }
+    const roadTexture = createRoadTexture();
+
+    function createSignTexture(tamil, english, bgHex = '#15803d') {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 160;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(0, 0, 512, 160);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(8, 8, 496, 144);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 30px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(tamil, 256, 62);
+        ctx.font = '800 28px Inter, sans-serif';
+        ctx.fillText(english, 256, 118);
+        return new THREE.CanvasTexture(c);
+    }
+
+    const speedBreakers = [];
+    const metroBarricades = [];
+    const trafficSignals = []; // Working 3-phase traffic signals at major junctions
+
+    function buildChennaiRoadNetwork() {
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 });
+        const viaductMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65 });
+        const curbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
+        const barricadeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 });
+        const breakerMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
+
+        CHENNAI_ROADS.forEach((road, idx) => {
+            const a = CHENNAI_NODES[road.from];
+            const b = CHENNAI_NODES[road.to];
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const len = Math.hypot(dx, dz);
+            const angle = Math.atan2(dx, dz);
+            const midX = (a.x + b.x) / 2;
+            const midZ = (a.z + b.z) / 2;
+
+            // Sidewalk / Curb Base
+            const sidewalk = new THREE.Mesh(
+                new THREE.PlaneGeometry(road.width + 17, len + 14),
+                curbMat
+            );
+            sidewalk.rotation.order = 'YXZ';
+            sidewalk.rotation.x = -Math.PI / 2;
+            sidewalk.rotation.y = angle;
+            sidewalk.position.set(midX, 0.012, midZ);
+            scene.add(sidewalk);
+
+            // Asphalt Carriageway
+            const texClone = roadTexture.clone();
+            texClone.needsUpdate = true;
+            texClone.repeat.set(1, Math.max(1, Math.round(len / 26)));
+
+            const roadMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(road.width, len + 12),
+                new THREE.MeshStandardMaterial({ map: texClone, roughness: 0.85 })
+            );
+            roadMesh.rotation.order = 'YXZ';
+            roadMesh.rotation.x = -Math.PI / 2;
+            roadMesh.rotation.y = angle;
+            roadMesh.position.set(midX, 0.025, midZ);
+            roadMesh.receiveShadow = true;
+            scene.add(roadMesh);
+
+            // Elevated CMRL Metro Viaduct (Offset to side of road so flyovers remain clear)
+            if (road.hasMetro) {
+                const offX = Math.cos(angle) * (road.width * 0.62);
+                const offZ = -Math.sin(angle) * (road.width * 0.62);
+                const deckMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(6.8, 1.5, len * 0.88),
+                    viaductMat
+                );
+                deckMesh.position.set(midX + offX, 13.5, midZ + offZ);
+                deckMesh.rotation.y = angle;
+                scene.add(deckMesh);
+
+                const steps = Math.max(2, Math.floor(len / 55));
+                for (let s = 1; s < steps; s++) {
+                    const t = s / steps;
+                    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.2, 13.5, 10), pillarMat);
+                    pillar.position.set(a.x + dx * t + offX, 6.75, a.z + dz * t + offZ);
+                    scene.add(pillar);
+                }
+            }
+
+            // Metro Phase II Construction Barricades along Arcot Road (Porur <-> Vadapalani)
+            if (road.hasBarricades) {
+                for (let bT = 0.28; bT <= 0.72; bT += 0.11) {
+                    const bx = a.x + dx * bT;
+                    const bz = a.z + dz * bT;
+                    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 4.0), barricadeMat);
+                    bar.position.set(bx, 0.6, bz);
+                    bar.rotation.y = angle;
+                    scene.add(bar);
+                    metroBarricades.push({ x: bx, z: bz, radius: 2.1 });
+                }
+            }
+
+            // Yellow-and-Black Speed Breakers near major junctions
+            [0.16, 0.84].forEach(t => {
+                const sx = a.x + dx * t;
+                const sz = a.z + dz * t;
+                const sb = new THREE.Mesh(new THREE.BoxGeometry(road.width * 0.92, 0.14, 1.0), breakerMat);
+                sb.position.set(sx, 0.08, sz);
+                sb.rotation.y = angle;
+                scene.add(sb);
+                speedBreakers.push({ x: sx, z: sz, radius: road.width * 0.45 });
+            });
+
+            // Tamil / English Overhead Gantry Signboard
+            const signTex = createSignTexture(
+                `${a.area} ↔ ${b.area}`,
+                road.name.toUpperCase(),
+                idx % 2 === 0 ? '#15803d' : '#1d4ed8'
+            );
+            const gantry = new THREE.Group();
+            gantry.position.set(midX, 0, midZ);
+            gantry.rotation.y = angle;
+            const poleL = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 7.6), pillarMat);
+            poleL.position.set(-road.width / 2 - 0.7, 3.8, 0);
+            const poleR = poleL.clone();
+            poleR.position.x = road.width / 2 + 0.7;
+            const board = new THREE.Mesh(
+                new THREE.BoxGeometry(road.width * 0.78, 2.1, 0.3),
+                new THREE.MeshBasicMaterial({ map: signTex })
+            );
+            board.position.set(0, 6.7, 0);
+            gantry.add(poleL, poleR, board);
+            scene.add(gantry);
+        });
+    }
+
+    // Build True 3D Multi-Level Flyovers & Sloped Ramps (Including Kathipara Cloverleaf!)
+    function buildFlyoversAndRamps() {
+        const deckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+        const railMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+        const pierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 });
+
+        FLYOVER_STRUCTURES.forEach(fo => {
+            const dx = fo.x2 - fo.x1;
+            const dz = fo.z2 - fo.z1;
+            const totalLen = Math.hypot(dx, dz);
+            const angle = Math.atan2(dx, dz);
+            const rampLen = totalLen * fo.rampRatio;
+            const flatLen = totalLen - rampLen * 2;
+            const slopeAngle = Math.atan2(fo.deckHeight, rampLen);
+            const slopeHypot = Math.hypot(rampLen, fo.deckHeight);
+
+            const group = new THREE.Group();
+            group.position.set((fo.x1 + fo.x2) / 2, 0, (fo.z1 + fo.z2) / 2);
+            group.rotation.y = angle;
+
+            // Elevated Flat Deck
+            const flatDeck = new THREE.Mesh(new THREE.BoxGeometry(fo.width, 0.65, flatLen), deckMat);
+            flatDeck.position.set(0, fo.deckHeight - 0.32, 0);
+            flatDeck.castShadow = true;
+            flatDeck.receiveShadow = true;
+            group.add(flatDeck);
+
+            // Side Parapet Barriers on Flat Deck
+            [-fo.width / 2 + 0.3, fo.width / 2 - 0.3].forEach(rx => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.95, flatLen), railMat);
+                rail.position.set(rx, fo.deckHeight + 0.45, 0);
+                group.add(rail);
+            });
+
+            // Support Piers under Flat Deck
+            [-flatLen * 0.35, 0, flatLen * 0.35].forEach(pz => {
+                const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, fo.deckHeight, 12), pierMat);
+                pier.position.set(0, fo.deckHeight / 2, pz);
+                group.add(pier);
+            });
+
+            // Approach Ramp 1 (-Z end) & Ramp 2 (+Z end)
+            [-1, 1].forEach(dir => {
+                const ramp = new THREE.Mesh(new THREE.BoxGeometry(fo.width, 0.6, slopeHypot), deckMat);
+                const zCenter = dir * (flatLen / 2 + rampLen / 2);
+                ramp.position.set(0, fo.deckHeight / 2 - 0.25, zCenter);
+                ramp.rotation.x = dir * slopeAngle;
+                ramp.receiveShadow = true;
+                group.add(ramp);
+            });
+
+            scene.add(group);
+        });
+
+        // Kathipara Cloverleaf Loop Ramps around (0, 0)
+        const loopMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
+        [
+            [-36, -36], [36, -36], [-36, 36], [36, 36]
+        ].forEach(([lx, lz]) => {
+            const loopRing = new THREE.Mesh(
+                new THREE.RingGeometry(16, 23, 24),
+                loopMat
+            );
+            loopRing.rotation.x = -Math.PI / 2;
+            loopRing.position.set(lx, 0.04, lz);
+            scene.add(loopRing);
+        });
+    }
+
+    // Helper: Computes exact road elevation Y at (x, z) so player & flyover vehicles drive smoothly up ramps
+    function getFlyoverElevationAt(x, z, currentY) {
+        let bestY = 0;
+        for (const fo of FLYOVER_STRUCTURES) {
+            const dx = fo.x2 - fo.x1;
+            const dz = fo.z2 - fo.z1;
+            const totalLen = Math.hypot(dx, dz);
+            const ux = dx / totalLen;
+            const uz = dz / totalLen;
+
+            const relX = x - fo.x1;
+            const relZ = z - fo.z1;
+            const along = relX * ux + relZ * uz;
+            const lateral = Math.abs(-relX * uz + relZ * ux);
+
+            if (along >= -2 && along <= totalLen + 2 && lateral <= fo.width * 0.52) {
+                const rampLen = totalLen * fo.rampRatio;
+                let deckY = fo.deckHeight;
+                if (along < rampLen) {
+                    deckY = Math.max(0, (along / rampLen) * fo.deckHeight);
+                } else if (along > totalLen - rampLen) {
+                    deckY = Math.max(0, ((totalLen - along) / rampLen) * fo.deckHeight);
+                }
+                // Only snap to elevated deck if approaching from ramp ends OR already elevated
+                if (deckY < 1.6 || currentY >= deckY - 2.2) {
+                    if (deckY > bestY) bestY = deckY;
+                }
+            }
+        }
+        return bestY;
+    }
+
+    // Build Working 3-Phase Traffic Signals at Major Intersections
+    function buildTrafficSignals() {
+        const signalHubIds = ['vadapalani', 'koyambedu', 'porur', 'ashok_nagar', 't_nagar', 'saidapet', 'pallavaram', 'tambaram'];
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+
+        signalHubIds.forEach((hubId, idx) => {
+            const node = CHENNAI_NODES[hubId];
+            const group = new THREE.Group();
+            group.position.set(node.x, 0, node.z);
+
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2), poleMat);
+            pole.position.set(12, 3.1, 12);
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.8, 0.7), poleMat);
+            box.position.set(12, 5.4, 12);
+
+            const redLight = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+            redLight.position.set(12, 5.9, 12);
+            const amberLight = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshBasicMaterial({ color: 0x334155 }));
+            amberLight.position.set(12, 5.4, 12);
+            const greenLight = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshBasicMaterial({ color: 0x334155 }));
+            greenLight.position.set(12, 4.9, 12);
+
+            group.add(pole, box, redLight, amberLight, greenLight);
+            scene.add(group);
+
+            trafficSignals.push({
+                hubId,
+                node,
+                // Two orthogonal phases: NS_GREEN (0), NS_AMBER (1), EW_GREEN (2), EW_AMBER (3)
+                timer: (idx * 5.5) % 24,
+                cycleDuration: 24,
+                phase: 'NS_GREEN',
+                redLight,
+                amberLight,
+                greenLight,
+                lastChallanTime: -99
+            });
+        });
+    }
+
+    function updateTrafficSignals(dt) {
+        const now = performance.now() / 1000;
+        trafficSignals.forEach(sig => {
+            sig.timer = (sig.timer + dt) % sig.cycleDuration;
+            if (sig.timer < 9) sig.phase = 'NS_GREEN';
+            else if (sig.timer < 12) sig.phase = 'NS_AMBER';
+            else if (sig.timer < 21) sig.phase = 'EW_GREEN';
+            else sig.phase = 'EW_AMBER';
+
+            // Update visual signal bulbs
+            const isRedForNS = (sig.phase === 'EW_GREEN' || sig.phase === 'EW_AMBER');
+            const isAmber = (sig.phase === 'NS_AMBER' || sig.phase === 'EW_AMBER');
+            sig.redLight.material.color.setHex(isRedForNS ? 0xef4444 : 0x334155);
+            sig.amberLight.material.color.setHex(isAmber ? 0xfacc15 : 0x334155);
+            sig.greenLight.material.color.setHex(!isRedForNS && !isAmber ? 0x10b981 : 0x334155);
+
+            // Check if player runs a red light at ground level (y < 1.5m)
+            if (playerRoot.position.y < 1.5 && Math.abs(speedMs) > 4.5 && (now - sig.lastChallanTime) > ECONOMY_CONFIG.incidentCooldownSec) {
+                const dist = Math.hypot(playerRoot.position.x - sig.node.x, playerRoot.position.z - sig.node.z);
+                if (dist < 11.5) {
+                    const headingZ = Math.abs(Math.cos(playerRoot.rotation.y)); // >0.5 means moving N-S
+                    const playerViolated = (headingZ >= 0.5 && (sig.phase === 'EW_GREEN')) ||
+                                           (headingZ < 0.5 && (sig.phase === 'NS_GREEN'));
+                    if (playerViolated) {
+                        sig.lastChallanTime = now;
+                        applyMoneyDeduction(ECONOMY_CONFIG.redLightChallanINR, `Red Signal at ${sig.node.area}`);
+                        applySmoothnessPenalty(6.0, `Signal Jump at ${sig.node.area}`);
+                    }
+                }
+            }
+        });
+    }
+
+    // Build Signature Chennai Landmarks, Roundabouts & Petrol Bunks
+    function buildChennaiLandmarksAndBunks() {
+        Object.values(CHENNAI_NODES).forEach(node => {
+            // Junction Plaza / Roundabout Island
+            const isRoundtana = (node.id === 'anna_nagar' || node.id === 'kathipara');
+            if (node.landmark !== 'bus_terminal') {
+                const plaza = new THREE.Mesh(
+                    new THREE.CylinderGeometry(isRoundtana ? 26 : 20, isRoundtana ? 26 : 20, 0.12, 24),
+                    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+                );
+                plaza.position.set(node.x, 0.03, node.z);
+                scene.add(plaza);
+            }
+
+            if (node.id === 'anna_nagar') {
+                // Iconic Anna Nagar Roundtana Central Garden Island + 135-ft Tower Park
+                const garden = new THREE.Mesh(
+                    new THREE.CylinderGeometry(11, 11, 0.5, 24),
+                    new THREE.MeshStandardMaterial({ color: 0x16a34a })
+                );
+                garden.position.set(node.x, 0.25, node.z);
+                const tower = new THREE.Mesh(
+                    new THREE.CylinderGeometry(3.2, 5.2, 44, 16),
+                    new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
+                );
+                tower.position.set(node.x + 42, 22, node.z - 32);
+                const deck = new THREE.Mesh(
+                    new THREE.CylinderGeometry(7.8, 6.5, 3.2, 16),
+                    new THREE.MeshStandardMaterial({ color: 0x059669 })
+                );
+                deck.position.set(node.x + 42, 40, node.z - 32);
+                scene.add(garden, tower, deck);
+            } else if (node.id === 'vadapalani') {
+                // Vadapalani Murugan Temple 108-ft Gopuram + Forum Vijaya Mall
+                const gopuram = new THREE.Mesh(
+                    new THREE.ConeGeometry(12, 34, 4),
+                    new THREE.MeshStandardMaterial({ color: 0xf59e0b })
+                );
+                gopuram.position.set(node.x + 36, 17, node.z - 25);
+                const mall = new THREE.Mesh(
+                    new THREE.BoxGeometry(32, 18, 24),
+                    new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.4 })
+                );
+                mall.position.set(node.x - 38, 9, node.z + 24);
+                scene.add(gopuram, mall);
+            } else if (node.id === 'koyambedu') {
+                // Koyambedu CMBT Bus Terminus & Wholesale Market Complex
+                const stand = CHENNAI_NODES.koyambedu_bus_stand;
+                const busLot = new THREE.Mesh(
+                    new THREE.PlaneGeometry(78, 70),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+                );
+                busLot.rotation.x = -Math.PI / 2;
+                busLot.position.set(stand.x - 10, 0.01, stand.z - 13);
+                const cmbt = new THREE.Mesh(
+                    new THREE.BoxGeometry(46, 11, 28),
+                    new THREE.MeshStandardMaterial({ color: 0x475569 })
+                );
+                cmbt.position.set(stand.x - 10, 5.5, stand.z - 28);
+                const market = new THREE.Mesh(
+                    new THREE.BoxGeometry(38, 8, 30),
+                    new THREE.MeshStandardMaterial({ color: 0x16a34a })
+                );
+                market.position.set(node.x + 44, 4, node.z + 22);
+                const busBays = [];
+                for (let i = 0; i < 4; i++) {
+                    const bayLine = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.18, 0.025, 20),
+                        new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+                    );
+                    bayLine.position.set(stand.x + i * 5 - 17, 0.03, stand.z - 7);
+                    busBays.push(bayLine);
+                }
+                scene.add(busLot, cmbt, market, ...busBays);
+            } else if (node.id === 'porur') {
+                // DLF Cybercity IT SEZ Towers
+                for (let i = 0; i < 3; i++) {
+                    const bldg = new THREE.Mesh(
+                        new THREE.BoxGeometry(18, 28 + i * 7, 16),
+                        new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.65, roughness: 0.2 })
+                    );
+                    bldg.position.set(node.x - 45, (28 + i * 7) / 2, node.z + 28 + i * 24);
+                    scene.add(bldg);
+                }
+            } else if (node.id === 't_nagar') {
+                // T. Nagar Panagal Park & Ranganathan Street Textile Emporiums
+                const park = new THREE.Mesh(
+                    new THREE.CylinderGeometry(16, 16, 0.4, 20),
+                    new THREE.MeshStandardMaterial({ color: 0x15803d })
+                );
+                park.position.set(node.x + 34, 0.2, node.z + 24);
+                const silkMall = new THREE.Mesh(
+                    new THREE.BoxGeometry(26, 22, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xe11d48 })
+                );
+                silkMall.position.set(node.x - 32, 11, node.z - 26);
+                scene.add(park, silkMall);
+            } else if (node.id === 'ashok_nagar') {
+                // Ashok Pillar Landmark
+                const ashokPillar = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1.4, 2.0, 18, 12),
+                    new THREE.MeshStandardMaterial({ color: 0xfef08a })
+                );
+                ashokPillar.position.set(node.x + 24, 9, node.z + 20);
+                scene.add(ashokPillar);
+            } else if (node.id === 'kundrathur') {
+                // Kundrathur Hill Murugan Temple
+                const hill = new THREE.Mesh(
+                    new THREE.ConeGeometry(34, 22, 12),
+                    new THREE.MeshStandardMaterial({ color: 0x4d7c0f })
+                );
+                hill.position.set(node.x - 46, 11, node.z + 30);
+                const templeTop = new THREE.Mesh(
+                    new THREE.ConeGeometry(7, 16, 4),
+                    new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+                );
+                templeTop.position.set(node.x - 46, 28, node.z + 30);
+                scene.add(hill, templeTop);
+            } else if (node.id === 'tambaram') {
+                // Tambaram Railway Station, MEPZ Gate & MCC Heritage Hall
+                const stand = CHENNAI_NODES.tambaram_bus_stand;
+                const busLot = new THREE.Mesh(
+                    new THREE.PlaneGeometry(68, 58),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+                );
+                busLot.rotation.x = -Math.PI / 2;
+                busLot.position.set(stand.x + 5, 0.01, stand.z + 4);
+                const stn = new THREE.Mesh(
+                    new THREE.BoxGeometry(40, 12, 18),
+                    new THREE.MeshStandardMaterial({ color: 0xb91c1c })
+                );
+                stn.position.set(stand.x + 20, 6, stand.z + 18);
+                scene.add(busLot, stn);
+            }
+        });
+
+        const poonamalleeStand = CHENNAI_NODES.poonamallee_bus_stand;
+        const poonamalleeLot = new THREE.Mesh(
+            new THREE.PlaneGeometry(64, 50),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+        );
+        poonamalleeLot.rotation.x = -Math.PI / 2;
+        poonamalleeLot.position.set(poonamalleeStand.x + 10, 0.01, poonamalleeStand.z + 5);
+        const poonamalleeTerminal = new THREE.Mesh(
+            new THREE.BoxGeometry(36, 9, 22),
+            new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 })
+        );
+        poonamalleeTerminal.position.set(poonamalleeStand.x + 10, 4.5, poonamalleeStand.z + 17);
+        scene.add(poonamalleeLot, poonamalleeTerminal);
+
+        // Build Chennai Petrol Bunks with Glowing Green/Amber Refuel Bays
+        const canopySupportMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.25 });
+        PETROL_STATIONS.forEach(bunk => {
+            const canopy = new THREE.Mesh(
+                new THREE.BoxGeometry(14, 1.2, 10),
+                new THREE.MeshStandardMaterial({ color: 0xf97316 })
+            );
+            canopy.position.set(bunk.x, 5.2, bunk.z);
+            const supports = [];
+            [-5.8, 5.8].forEach(x => {
+                [-3.8, 3.8].forEach(z => {
+                    const support = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 4.8, 8), canopySupportMat);
+                    support.position.set(bunk.x + x, 2.26, bunk.z + z);
+                    supports.push(support);
+                });
+            });
+            const bayRing = new THREE.Mesh(
+                new THREE.RingGeometry(5.5, 7.2, 24),
+                new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+            );
+            bayRing.rotation.x = -Math.PI / 2;
+            bayRing.position.set(bunk.x, 0.08, bunk.z);
+            scene.add(canopy, bayRing, ...supports);
+        });
+
+        // Structured Chennai Urban Buildings & Tropical Avenue Trees along road corridors
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d });
+        const bldgColors = [0xe2e8f0, 0xfde68a, 0xfed7aa, 0xcbd5e1, 0xbae6fd];
+
+        CHENNAI_ROADS.forEach((road, rIdx) => {
+            const a = CHENNAI_NODES[road.from];
+            const b = CHENNAI_NODES[road.to];
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const len = Math.hypot(dx, dz);
+            const angle = Math.atan2(dx, dz);
+            const rightX = Math.cos(angle);
+            const rightZ = -Math.sin(angle);
+
+            const steps = Math.floor(len / 42);
+            for (let s = 1; s < steps; s++) {
+                const t = s / steps;
+                const bx = a.x + dx * t;
+                const bz = a.z + dz * t;
+
+                [-1, 1].forEach(side => {
+                    const offset = side * (road.width * 0.5 + 14);
+                    const px = bx + rightX * offset;
+                    const pz = bz + rightZ * offset;
+
+                    // Avoid overlapping another road
+                    let tooClose = false;
+                    for (const other of CHENNAI_ROADS) {
+                        const oa = CHENNAI_NODES[other.from];
+                        const ob = CHENNAI_NODES[other.to];
+                        if (pointToSegmentDist(px, pz, oa.x, oa.z, ob.x, ob.z) < other.width * 0.5 + 8) {
+                            tooClose = true;
+                            break;
+                        }
+                    }
+                    if (tooClose) return;
+
+                    if ((s + rIdx) % 3 === 0) {
+                        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 4.2, 6), trunkMat);
+                        trunk.position.set(px, 2.1, pz);
+                        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(3.0, 1), leafMat);
+                        crown.position.set(px, 5.8, pz);
+                        scene.add(trunk, crown);
+                    } else {
+                        const h = 8 + ((s * 7 + rIdx * 3) % 18);
+                        const w = 11;
+                        const bldg = new THREE.Mesh(
+                            new THREE.BoxGeometry(w, h, w),
+                            new THREE.MeshStandardMaterial({ color: bldgColors[(s + rIdx) % bldgColors.length], roughness: 0.78 })
+                        );
+                        bldg.position.set(px, h / 2, pz);
+                        bldg.rotation.y = angle;
+                        scene.add(bldg);
+                    }
+                });
+            }
+        });
+    }
+
+    function pointToSegmentDist(px, pz, x1, z1, x2, z2) {
+        const l2 = (x2 - x1) ** 2 + (z2 - z1) ** 2;
+        if (l2 === 0) return Math.hypot(px - x1, pz - z1);
+        let t = ((px - x1) * (x2 - x1) + (pz - z1) * (z2 - z1)) / l2;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (x1 + t * (x2 - x1)), pz - (z1 + t * (z2 - z1)));
+    }
+
+    const marketPedestrians = [];
+    const MARKET_STREET_SITES = [
+        { from: 'poonamallee', to: 'iyyappanthangal', t: 0.28, side: 1, stalls: 3, crowd: 8, sign: 'POONAMALLEE MARKET' },
+        { from: 'porur', to: 'koyambedu', t: 0.11, side: 1, stalls: 4, crowd: 10, sign: 'PORUR FRESH MARKET' },
+        { from: 'koyambedu', to: 'vadapalani', t: 0.16, side: -1, stalls: 3, crowd: 8, sign: 'KOYAMBEDU MARKET' },
+        { from: 'porur', to: 'vadapalani', t: 0.16, side: -1, stalls: 3, crowd: 8, sign: 'PORUR TEA & TIFFIN' },
+        { from: 'porur', to: 'vadapalani', t: 0.78, side: 1, stalls: 3, crowd: 8, sign: 'VADAPALANI BAZAAR' },
+        { from: 't_nagar', to: 'saidapet', t: 0.12, side: 1, stalls: 4, crowd: 12, sign: 'T. NAGAR STREET SHOPPING' },
+        { from: 'porur', to: 'kundrathur', t: 0.76, side: -1, stalls: 3, crowd: 8, sign: 'KUNDRATHUR FLOWER MARKET' },
+        { from: 'pallavaram', to: 'tambaram', t: 0.82, side: 1, stalls: 3, crowd: 9, sign: 'TAMBARAM MARKET' }
+    ];
+    const pedestrianShirtMaterials = [
+        0xdc2626, 0x2563eb, 0x16a34a, 0xf97316, 0x7c3aed, 0x0891b2, 0xdb2777, 0xeab308
+    ].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    const pedestrianSkinMaterial = new THREE.MeshStandardMaterial({ color: 0x9a6246, roughness: 0.9 });
+    const pedestrianHairMaterial = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 1 });
+    const pedestrianPantsMaterial = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const pedestrianLegGeometry = new THREE.CylinderGeometry(0.055, 0.07, 0.48, 6);
+    const pedestrianArmGeometry = new THREE.CylinderGeometry(0.045, 0.055, 0.48, 6);
+    function createShopper() {
+        const group = new THREE.Group();
+        const shirtMaterial = pedestrianShirtMaterials[Math.floor(Math.random() * pedestrianShirtMaterials.length)];
+        const addPart = (geometry, material, position) => {
+            const part = new THREE.Mesh(geometry, material);
+            part.position.set(position[0], position[1], position[2]);
+            part.castShadow = false;
+            group.add(part);
+            return part;
+        };
+        const torso = addPart(new THREE.CylinderGeometry(0.16, 0.22, 0.62, 8), shirtMaterial, [0, 0.99, 0]);
+        const head = addPart(new THREE.SphereGeometry(0.14, 8, 6), pedestrianSkinMaterial, [0, 1.43, 0]);
+        addPart(new THREE.SphereGeometry(0.145, 8, 5), pedestrianHairMaterial, [0, 1.49, -0.035]);
+        const leftLeg = addPart(pedestrianLegGeometry, pedestrianPantsMaterial, [-0.11, 0.39, 0]);
+        const rightLeg = addPart(pedestrianLegGeometry, pedestrianPantsMaterial, [0.11, 0.39, 0]);
+        const leftArm = addPart(pedestrianArmGeometry, shirtMaterial, [-0.23, 1.0, 0]);
+        const rightArm = addPart(pedestrianArmGeometry, shirtMaterial, [0.23, 1.0, 0]);
+        leftArm.rotation.z = -0.18;
+        rightArm.rotation.z = 0.18;
+
+        let shoppingBag = null;
+        if (Math.random() < 0.55) {
+            const bagMaterial = pedestrianShirtMaterials[Math.floor(Math.random() * pedestrianShirtMaterials.length)];
+            shoppingBag = addPart(new THREE.BoxGeometry(0.24, 0.3, 0.18), bagMaterial, [0.34, 0.64, 0.06]);
+        }
+
+        group.scale.setScalar(0.82 + Math.random() * 0.2);
+        scene.add(group);
+        return { group, torso, head, leftLeg, rightLeg, leftArm, rightArm, shoppingBag, walkTime: Math.random() * 5 };
+    }
+
+    function addStreetStall(site, angle, worldPoint, signTexture) {
+        const stall = new THREE.Group();
+        const awningColors = [0xef4444, 0xf8fafc, 0x16a34a, 0xfacc15];
+        const counterMaterial = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+        const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.35, roughness: 0.6 });
+
+        const counter = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.82, 1.8), counterMaterial);
+        counter.position.y = 0.41;
+        stall.add(counter);
+
+        [-1, 1].forEach(side => {
+            [-1, 1].forEach(frontBack => {
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.0, 6), poleMaterial);
+                pole.position.set(side * 1.48, 1.0, frontBack * 0.92);
+                stall.add(pole);
+            });
+        });
+
+        awningColors.forEach((color, index) => {
+            const stripe = new THREE.Mesh(
+                new THREE.BoxGeometry(3.35, 0.12, 0.7),
+                new THREE.MeshStandardMaterial({ color, roughness: 0.65 })
+            );
+            stripe.position.set(0, 2.03, (index - 1.5) * 0.7);
+            stall.add(stripe);
+        });
+
+        const sign = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.65, 0.42),
+            new THREE.MeshBasicMaterial({ map: signTexture })
+        );
+        sign.position.set(-site.side * 1.53, 2.36, 0);
+        sign.rotation.y = -site.side * Math.PI / 2;
+        stall.add(sign);
+
+        const produceColors = [0xf97316, 0xef4444, 0xfacc15, 0x84cc16, 0xc026d3, 0x22c55e];
+        produceColors.forEach((color, index) => {
+            const item = new THREE.Mesh(
+                new THREE.SphereGeometry(0.13, 7, 5),
+                new THREE.MeshStandardMaterial({ color, roughness: 0.8 })
+            );
+            item.position.set(-0.88 + (index % 3) * 0.36, 0.92, -0.45 + Math.floor(index / 3) * 0.72);
+            stall.add(item);
+        });
+
+        stall.position.set(worldPoint.x, 0, worldPoint.z);
+        stall.rotation.y = angle;
+        scene.add(stall);
+    }
+
+    function addPedestriansAlongRoad(road, fromId, centerT, side, count, pathHalfLength) {
+        const start = CHENNAI_NODES[fromId];
+        const endId = road.from === fromId ? road.to : road.from;
+        const end = CHENNAI_NODES[endId];
+        const dx = end.x - start.x;
+        const dz = end.z - start.z;
+        const segmentLength = Math.hypot(dx, dz);
+        const angle = Math.atan2(dx, dz);
+        const lateral = side * (road.width * 0.5 + 7.4);
+        const minT = Math.max(0, centerT - pathHalfLength / segmentLength);
+        const maxT = Math.min(1, centerT + pathHalfLength / segmentLength);
+
+        for (let i = 0; i < count; i++) {
+            const shopper = createShopper();
+            marketPedestrians.push({
+                ...shopper,
+                start,
+                end,
+                angle,
+                lateral,
+                minT,
+                maxT,
+                t: minT + Math.random() * (maxT - minT),
+                direction: Math.random() < 0.5 ? -1 : 1,
+                speed: 0.45 + Math.random() * 0.55,
+                pauseTimer: Math.random() * 2,
+                stallT: centerT
+            });
+        }
+    }
+
+    function buildMarketStreetLife() {
+        MARKET_STREET_SITES.forEach(site => {
+            const road = CHENNAI_ROADS.find(edge =>
+                (edge.from === site.from && edge.to === site.to) ||
+                (edge.from === site.to && edge.to === site.from)
+            );
+            if (!road) throw new Error(`Missing market road: ${site.from} to ${site.to}`);
+
+            const start = CHENNAI_NODES[site.from];
+            const end = CHENNAI_NODES[site.to];
+            const dx = end.x - start.x;
+            const dz = end.z - start.z;
+            const length = Math.hypot(dx, dz);
+            const angle = Math.atan2(dx, dz);
+            const sideX = Math.cos(angle) * site.side;
+            const sideZ = -Math.sin(angle) * site.side;
+            const signTexture = createSignTexture('சென்னை சந்தை', site.sign, '#0b4e8a');
+
+            for (let i = 0; i < site.stalls; i++) {
+                const stallT = site.t + ((i - (site.stalls - 1) / 2) * 5.2) / length;
+                const t = Math.max(0.06, Math.min(0.94, stallT));
+                const center = { x: start.x + dx * t, z: start.z + dz * t };
+                const stallPoint = {
+                    x: center.x + sideX * (road.width * 0.5 + 4.4),
+                    z: center.z + sideZ * (road.width * 0.5 + 4.4)
+                };
+                addStreetStall(site, angle, stallPoint, signTexture);
+            }
+
+            addPedestriansAlongRoad(road, site.from, site.t, site.side, Math.ceil(site.crowd / 2), 19);
+            addPedestriansAlongRoad(road, site.from, site.t, -site.side, Math.floor(site.crowd / 2), 19);
+        });
+
+        Object.values(CHENNAI_NODES).forEach((node, index) => {
+            const edges = ADJACENCY[node.id];
+            if (!edges || edges.length === 0) return;
+            const edge = edges[0];
+            addPedestriansAlongRoad(edge.road, node.id, 0.1, index % 2 === 0 ? 1 : -1, 2, 12);
+        });
+    }
+
+    function stepMarketCrowd(dt) {
+        marketPedestrians.forEach(pedestrian => {
+            if (pedestrian.pauseTimer > 0) {
+                pedestrian.pauseTimer = Math.max(0, pedestrian.pauseTimer - dt);
+            } else {
+                const distance = Math.hypot(pedestrian.end.x - pedestrian.start.x, pedestrian.end.z - pedestrian.start.z);
+                pedestrian.t += pedestrian.direction * pedestrian.speed * dt / distance;
+                if (pedestrian.t <= pedestrian.minT || pedestrian.t >= pedestrian.maxT) {
+                    pedestrian.t = Math.max(pedestrian.minT, Math.min(pedestrian.maxT, pedestrian.t));
+                    pedestrian.direction *= -1;
+                    if (Math.random() < 0.55) pedestrian.pauseTimer = 0.8 + Math.random() * 2.2;
+                } else if (Math.abs(pedestrian.t - pedestrian.stallT) * distance < 2.5 && Math.random() < dt * 0.18) {
+                    pedestrian.pauseTimer = 1.5 + Math.random() * 3;
+                }
+            }
+
+            const dx = pedestrian.end.x - pedestrian.start.x;
+            const dz = pedestrian.end.z - pedestrian.start.z;
+            const bob = pedestrian.pauseTimer > 0 ? 0 : Math.abs(Math.sin(pedestrian.walkTime * 7)) * 0.035;
+            pedestrian.group.position.set(
+                pedestrian.start.x + dx * pedestrian.t + Math.cos(pedestrian.angle) * pedestrian.lateral,
+                bob,
+                pedestrian.start.z + dz * pedestrian.t - Math.sin(pedestrian.angle) * pedestrian.lateral
+            );
+            pedestrian.group.rotation.y = pedestrian.direction > 0 ? pedestrian.angle : pedestrian.angle + Math.PI;
+            pedestrian.walkTime += dt;
+            const stride = pedestrian.pauseTimer > 0 ? 0.04 : Math.sin(pedestrian.walkTime * 7) * 0.42;
+            pedestrian.leftLeg.rotation.x = stride;
+            pedestrian.rightLeg.rotation.x = -stride;
+            pedestrian.leftArm.rotation.x = -stride * 0.55;
+            pedestrian.rightArm.rotation.x = stride * 0.55;
+        });
+    }
+
+    buildChennaiRoadNetwork();
+    buildFlyoversAndRamps();
+    buildTrafficSignals();
+    buildChennaiLandmarksAndBunks();
+    buildMarketStreetLife();
+
+    // ============================================================================
+    // 7. PLAYER VEHICLE MESH BUILDER (With Suspension Pitch/Roll)
+    // ============================================================================
+    const playerRoot = new THREE.Group();
+    const playerBodyTilt = new THREE.Group();
+    playerRoot.add(playerBodyTilt);
+    scene.add(playerRoot);
+
+    function buildVehicleMesh(spec) {
+        while (playerBodyTilt.children.length > 0) {
+            playerBodyTilt.remove(playerBodyTilt.children[0]);
+        }
+
+        const bodyMat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.35, metalness: 0.25 });
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+        const seatMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.82 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.65 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x263b50, roughness: 0.2, metalness: 0.25 });
+        const indicatorMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+        const sphereGeometry = new THREE.SphereGeometry(1, 16, 12);
+        const addShell = (material, scale, position) => {
+            const part = new THREE.Mesh(sphereGeometry, material);
+            part.scale.set(scale[0], scale[1], scale[2]);
+            part.position.set(position[0], position[1], position[2]);
+            part.castShadow = true;
+            playerBodyTilt.add(part);
+            return part;
+        };
+
+        if (spec.isTwoWheeler) {
+            const wheelRadius = 0.31;
+            const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.14, 16);
+            wheelGeo.rotateZ(Math.PI / 2);
+            [spec.length * 0.38, -spec.length * 0.38].forEach(z => {
+                const wheel = new THREE.Mesh(wheelGeo, tireMat);
+                wheel.position.set(0, wheelRadius, z);
+                playerBodyTilt.add(wheel);
+                const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.42, wheelRadius * 0.42, 0.16, 12), trimMat);
+                hub.rotation.z = Math.PI / 2;
+                hub.position.copy(wheel.position);
+                playerBodyTilt.add(hub);
+                const brakeDisc = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.52, wheelRadius * 0.52, 0.025, 20), trimMat);
+                brakeDisc.rotation.z = Math.PI / 2;
+                brakeDisc.position.set(0.085, wheelRadius, z);
+                playerBodyTilt.add(brakeDisc);
+            });
+
+            addShell(bodyMat, [spec.width * 0.48, spec.height * 0.18, spec.length * 0.34], [0, 0.59, -spec.length * 0.04]);
+            addShell(bodyMat, [spec.width * 0.43, spec.height * 0.27, spec.length * 0.14], [0, 0.71, spec.length * 0.27]);
+            addShell(bodyMat, [spec.width * 0.36, 0.12, spec.length * 0.18], [0, 0.66, -spec.length * 0.22]);
+            addShell(seatMat, [spec.width * 0.37, 0.075, spec.length * 0.2], [0, 0.86, -spec.length * 0.17]);
+            addShell(seatMat, [spec.width * 0.29, 0.07, spec.length * 0.13], [0, 0.91, -spec.length * 0.39]);
+            const floorboard = new THREE.Mesh(new THREE.BoxGeometry(spec.width * 0.62, 0.1, spec.length * 0.32), tireMat);
+            floorboard.position.set(0, 0.43, 0.02);
+            playerBodyTilt.add(floorboard);
+
+            const frontFork = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 0.72, 8), trimMat);
+            frontFork.rotation.x = -0.28;
+            frontFork.position.set(0, 0.63, spec.length * 0.31);
+            playerBodyTilt.add(frontFork);
+            addShell(bodyMat, [spec.width * 0.37, 0.07, spec.length * 0.12], [0, 0.49, spec.length * 0.38]);
+            addShell(glassMat, [spec.width * 0.2, spec.height * 0.055, spec.length * 0.025], [0, 0.65, spec.length * 0.395]);
+
+            const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, spec.width * 1.45, 8), trimMat);
+            handlebar.rotation.z = Math.PI / 2;
+            handlebar.position.set(0, 0.98, spec.length * 0.31);
+            playerBodyTilt.add(handlebar);
+            [-1, 1].forEach(side => {
+                const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 6), trimMat);
+                mirrorStem.position.set(side * spec.width * 0.42, 1.08, spec.length * 0.29);
+                playerBodyTilt.add(mirrorStem);
+                addShell(glassMat, [0.09, 0.06, 0.035], [side * spec.width * 0.42, 1.19, spec.length * 0.29]);
+                addShell(indicatorMat, [0.045, 0.035, 0.035], [side * spec.width * 0.38, 0.77, spec.length * 0.39]);
+            });
+
+            const riderMat = new THREE.MeshStandardMaterial({ color: 0x172554, roughness: 0.8 });
+            const helmetMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.1 });
+            addShell(riderMat, [0.2, 0.29, 0.17], [0, 1.02, -0.04]);
+            addShell(riderMat, [0.13, 0.23, 0.14], [0, 0.77, -0.23]);
+            addShell(helmetMat, [0.2, 0.2, 0.2], [0, 1.39, 0.0]);
+            addShell(glassMat, [0.13, 0.055, 0.16], [0, 1.4, spec.length * 0.12]);
+        } else {
+            const wheelRadius = 0.34;
+            const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.22, 16);
+            wheelGeo.rotateZ(Math.PI / 2);
+            const wheelPositions = spec.tier === 3
+                ? [[0, wheelRadius, spec.length * 0.31], [-spec.width * 0.37, wheelRadius, -spec.length * 0.3], [spec.width * 0.37, wheelRadius, -spec.length * 0.3]]
+                : [
+                    [-spec.width * 0.43, wheelRadius, spec.length * 0.32],
+                    [spec.width * 0.43, wheelRadius, spec.length * 0.32],
+                    [-spec.width * 0.43, wheelRadius, -spec.length * 0.32],
+                    [spec.width * 0.43, wheelRadius, -spec.length * 0.32]
+                ];
+            wheelPositions.forEach(position => {
+                const wheel = new THREE.Mesh(wheelGeo, tireMat);
+                wheel.position.set(position[0], position[1], position[2]);
+                playerBodyTilt.add(wheel);
+                const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.44, wheelRadius * 0.44, 0.24, 12), trimMat);
+                hub.rotation.z = Math.PI / 2;
+                hub.position.copy(wheel.position);
+                playerBodyTilt.add(hub);
+            });
+
+            addShell(bodyMat, [spec.width * 0.5, spec.height * 0.2, spec.length * 0.48], [0, spec.height * 0.43, 0]);
+            addShell(glassMat, [spec.width * 0.4, spec.height * 0.25, spec.length * (spec.tier >= 6 ? 0.43 : 0.3)], [0, spec.height * 0.78, -spec.length * 0.04]);
+            if (spec.tier === 3) {
+                const canopy = new THREE.Mesh(new THREE.BoxGeometry(spec.width * 0.9, 0.1, spec.length * 0.52), bodyMat);
+                canopy.position.set(0, spec.height * 1.04, -spec.length * 0.04);
+                playerBodyTilt.add(canopy);
+            }
+        }
+
+        const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        if (spec.isTwoWheeler) {
+            addShell(hlMat, [spec.width * 0.2, 0.09, 0.06], [0, 0.79, spec.length * 0.47]);
+            addShell(tlMat, [spec.width * 0.16, 0.08, 0.06], [0, spec.height * 0.43, -spec.length * 0.49]);
+        } else {
+            [-1, 1].forEach(side => {
+                addShell(hlMat, [spec.width * 0.09, 0.07, 0.05], [side * spec.width * 0.32, spec.height * 0.48, spec.length * 0.49]);
+                addShell(tlMat, [spec.width * 0.1, 0.07, 0.05], [side * spec.width * 0.32, spec.height * 0.43, -spec.length * 0.49]);
+            });
+        }
+    }
+
+    // Start player on Arcot Road just East of Porur Junction facing Vadapalani
+    playerRoot.position.set(-430, 0, -192);
+    playerRoot.rotation.y = Math.atan2(40 - (-470), -330 - (-180));
+    buildVehicleMesh(getCurrentVehicle());
+
+    // ============================================================================
+    // 8. PICKUP & DROP BEACON MARKERS
+    // ============================================================================
+    const zoneBeaconGroup = new THREE.Group();
+    const beaconRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(8.5, 8.5, 0.4, 32, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    beaconRing.position.y = 0.25;
+    const beaconBeam = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.4, 4.5, 36, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.24 })
+    );
+    beaconBeam.position.y = 18;
+    zoneBeaconGroup.add(beaconRing, beaconBeam);
+    zoneBeaconGroup.visible = false;
+    scene.add(zoneBeaconGroup);
+
+    // ============================================================================
+    // 9. REALISTIC LEFT-HAND CHENNAI TRAFFIC AI (Connected Graph, Signals & Flyovers)
+    // ============================================================================
+    const trafficPool = [];
+    const TRAFFIC_ARCHETYPES = [
+        { type: '2W',         weight: 0.42, w: 0.75, l: 1.9, h: 1.2, speed: 12.5, color: 0x38bdf8 },
+        { type: 'AUTO',       weight: 0.58, w: 1.35, l: 2.6, h: 1.7, speed: 10.5, color: 0xfacc15 },
+        { type: 'SHARE_AUTO', weight: 0.68, w: 1.45, l: 3.1, h: 1.8, speed: 10.0, color: 0xf59e0b },
+        { type: 'CAR',        weight: 0.84, w: 1.75, l: 3.9, h: 1.45, speed: 13.5, color: 0xf8fafc },
+        { type: 'VAN',        weight: 0.91, w: 2.00, l: 5.0, h: 2.2, speed: 11.5, color: 0xcbd5e1 },
+        { type: 'MTC_BUS',    weight: 0.96, w: 2.45, l: 9.2, h: 3.0, speed: 10.2, color: 0xe2e8f0 },
+        { type: 'TRUCK',      weight: 1.00, w: 2.40, l: 7.8, h: 2.9, speed: 9.5,  color: 0x0284c7 }
+    ];
+
+    function getTrafficMaxLaneOffset(road, spec) {
+        return Math.max(0, road.width * 0.5 - spec.w * 0.5 - 0.35);
+    }
+
+    function getTrafficLaneOffset(road, spec) {
+        return Math.min(road.width * 0.24, getTrafficMaxLaneOffset(road, spec));
+    }
+
+    function buildTrafficVehicle(spec) {
+        const group = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.48, metalness: 0.12 });
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+        const seatMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.82 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.6 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.22, metalness: 0.2 });
+        const sphereGeometry = new THREE.SphereGeometry(1, 14, 10);
+        const addShell = (material, scale, position) => {
+            const part = new THREE.Mesh(sphereGeometry, material);
+            part.scale.set(scale[0], scale[1], scale[2]);
+            part.position.set(position[0], position[1], position[2]);
+            part.castShadow = true;
+            group.add(part);
+        };
+        const addBox = (material, size, position) => {
+            const part = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), material);
+            part.position.set(position[0], position[1], position[2]);
+            part.castShadow = true;
+            group.add(part);
+        };
+        const wheelRadius = spec.type === '2W' ? 0.28 : 0.34;
+        const wheelWidth = spec.type === '2W' ? 0.12 : 0.2;
+        const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 14);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const isTwoWheeler = spec.type === '2W';
+        const isAuto = spec.type === 'AUTO' || spec.type === 'SHARE_AUTO';
+        const isHeavy = spec.type === 'MTC_BUS' || spec.type === 'TRUCK';
+        const wheelPositions = isTwoWheeler
+            ? [[0, wheelRadius, spec.l * 0.37], [0, wheelRadius, -spec.l * 0.37]]
+            : isAuto
+                ? [[0, wheelRadius, spec.l * 0.31], [-spec.w * 0.37, wheelRadius, -spec.l * 0.3], [spec.w * 0.37, wheelRadius, -spec.l * 0.3]]
+                : isHeavy
+                    ? [-1, 1].flatMap(side => [
+                        [side * spec.w * 0.42, wheelRadius, spec.l * 0.32],
+                        [side * spec.w * 0.42, wheelRadius, 0],
+                        [side * spec.w * 0.42, wheelRadius, -spec.l * 0.32]
+                    ])
+                    : [
+                    [-spec.w * 0.42, wheelRadius, spec.l * 0.32],
+                    [spec.w * 0.42, wheelRadius, spec.l * 0.32],
+                    [-spec.w * 0.42, wheelRadius, -spec.l * 0.32],
+                    [spec.w * 0.42, wheelRadius, -spec.l * 0.32]
+                ];
+        wheelPositions.forEach(position => {
+            const wheel = new THREE.Mesh(wheelGeo, tireMat);
+            wheel.position.set(position[0], position[1], position[2]);
+            group.add(wheel);
+            if (!isTwoWheeler) {
+                const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.42, wheelRadius * 0.42, wheelWidth + 0.02, 10), trimMat);
+                hub.rotation.z = Math.PI / 2;
+                hub.position.copy(wheel.position);
+                group.add(hub);
+            }
+        });
+
+        if (isTwoWheeler) {
+            addShell(bodyMat, [spec.w * 0.48, spec.h * 0.17, spec.l * 0.34], [0, 0.58, -spec.l * 0.04]);
+            addShell(bodyMat, [spec.w * 0.43, spec.h * 0.25, spec.l * 0.14], [0, 0.7, spec.l * 0.27]);
+            addShell(bodyMat, [spec.w * 0.34, 0.08, spec.l * 0.19], [0, 0.82, -spec.l * 0.18]);
+            const riderMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+            addShell(riderMat, [0.19, 0.26, 0.16], [0, 0.99, -0.04]);
+            addShell(riderMat, [0.12, 0.2, 0.13], [0, 0.77, -0.21]);
+            addShell(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }), [0.18, 0.18, 0.18], [0, 1.32, 0]);
+            const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, spec.w * 1.35, 6), trimMat);
+            handlebar.rotation.z = Math.PI / 2;
+            handlebar.position.set(0, 0.93, spec.l * 0.31);
+            group.add(handlebar);
+            addShell(seatMat, [spec.w * 0.34, 0.07, spec.l * 0.2], [0, 0.85, -spec.l * 0.17]);
+            addShell(bodyMat, [spec.w * 0.36, 0.07, spec.l * 0.12], [0, 0.49, spec.l * 0.37]);
+            const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, 0.55, 7), trimMat);
+            fork.rotation.x = -0.28;
+            fork.position.set(0, 0.61, spec.l * 0.3);
+            group.add(fork);
+        } else {
+            if (spec.type === 'MTC_BUS') {
+                const stripeMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55 });
+                addBox(bodyMat, [spec.w, spec.h * 0.86, spec.l * 0.88], [0, spec.h * 0.48, 0]);
+                addBox(tireMat, [spec.w * 0.92, spec.h * 0.1, spec.l * 0.84], [0, spec.h * 0.18, 0]);
+                [-1, 1].forEach(side => {
+                    addBox(stripeMat, [0.04, spec.h * 0.12, spec.l * 0.84], [side * (spec.w * 0.5 + 0.015), spec.h * 0.34, 0]);
+                    for (let i = 0; i < 8; i++) {
+                        const window = new THREE.Mesh(new THREE.BoxGeometry(0.035, spec.h * 0.19, spec.l * 0.06), glassMat);
+                        window.position.set(side * (spec.w * 0.5 + 0.03), spec.h * 0.65, (i - 3.5) * spec.l * 0.085);
+                        group.add(window);
+                    }
+                });
+                addBox(glassMat, [spec.w * 0.72, spec.h * 0.2, 0.04], [0, spec.h * 0.68, spec.l * 0.445]);
+                const destinationBoard = new THREE.Mesh(
+                    new THREE.BoxGeometry(spec.w * 0.48, spec.h * 0.1, 0.045),
+                    new THREE.MeshBasicMaterial({ map: createSignTexture('சென்னை', 'MTC CITY BUS', '#0b4e8a') })
+                );
+                destinationBoard.position.set(0, spec.h * 0.88, spec.l * 0.445);
+                group.add(destinationBoard);
+            } else if (spec.type === 'TRUCK') {
+                addBox(bodyMat, [spec.w * 0.94, spec.h * 0.58, spec.l * 0.57], [0, spec.h * 0.58, -spec.l * 0.14]);
+                addBox(bodyMat, [spec.w * 0.92, spec.h * 0.45, spec.l * 0.28], [0, spec.h * 0.4, spec.l * 0.3]);
+                addBox(tireMat, [spec.w * 0.88, spec.h * 0.12, spec.l * 0.84], [0, spec.h * 0.22, 0]);
+                addBox(glassMat, [spec.w * 0.7, spec.h * 0.16, 0.04], [0, spec.h * 0.67, spec.l * 0.445]);
+            } else {
+                addShell(bodyMat, [spec.w * 0.5, spec.h * 0.2, spec.l * 0.48], [0, spec.h * 0.39, 0]);
+                const cabinScale = isAuto
+                    ? [spec.w * 0.43, spec.h * 0.29, spec.l * 0.32]
+                    : [spec.w * 0.4, spec.h * 0.24, spec.l * 0.3];
+                addShell(glassMat, cabinScale, [0, spec.h * 0.76, -spec.l * 0.04]);
+                addBox(glassMat, [spec.w * 0.65, spec.h * 0.15, 0.035], [0, spec.h * 0.74, spec.l * 0.29]);
+                if (isAuto) {
+                    const roof = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.88, 0.09, spec.l * 0.58), bodyMat);
+                    roof.position.set(0, spec.h * 1.02, -spec.l * 0.03);
+                    group.add(roof);
+                }
+            }
+        }
+
+        const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const taillightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        if (isTwoWheeler) {
+            addShell(headlightMat, [spec.w * 0.2, 0.07, 0.05], [0, 0.77, spec.l * 0.47]);
+            addShell(taillightMat, [spec.w * 0.16, 0.07, 0.05], [0, spec.h * 0.4, -spec.l * 0.49]);
+        } else {
+            [-1, 1].forEach(side => {
+                addShell(headlightMat, [spec.w * 0.09, 0.07, 0.05], [side * spec.w * 0.32, spec.h * 0.42, spec.l * 0.49]);
+                addShell(taillightMat, [spec.w * 0.1, 0.07, 0.05], [side * spec.w * 0.32, spec.h * 0.4, -spec.l * 0.49]);
+            });
+        }
+        return group;
+    }
+
+    function initTrafficPool() {
+        const nodeKeys = Object.keys(CHENNAI_NODES);
+        for (let i = 0; i < 64; i++) {
+            const roll = Math.random();
+            const spec = TRAFFIC_ARCHETYPES.find(t => roll <= t.weight) || TRAFFIC_ARCHETYPES[0];
+
+            const group = buildTrafficVehicle(spec);
+            scene.add(group);
+
+            // Pick a starting node weighted toward busy hubs (Koyambedu, Kathipara, T. Nagar, Vadapalani, Porur, Tambaram)
+            let startId = nodeKeys[i % nodeKeys.length];
+            const edges = ADJACENCY[startId];
+            const edge = edges[Math.floor(Math.random() * edges.length)];
+
+            const ai = {
+                mesh: group,
+                spec,
+                fromId: startId,
+                toId: edge.to,
+                road: edge.road,
+                t: Math.random(),
+                laneOffset: getTrafficLaneOffset(edge.road, spec),
+                currentSpeed: spec.speed * 0.7,
+                stalledTimer: 0,
+                elevationY: 0
+            };
+            updateTrafficTransform(ai);
+            trafficPool.push(ai);
+        }
+    }
+
+    function updateTrafficTransform(ai) {
+        const a = CHENNAI_NODES[ai.fromId];
+        const b = CHENNAI_NODES[ai.toId];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const angle = Math.atan2(dx, dz);
+        // Positive lane offsets follow the left-hand side of traffic for this heading.
+        const leftX = Math.cos(angle);
+        const leftZ = -Math.sin(angle);
+
+        const baseX = a.x + dx * ai.t;
+        const baseZ = a.z + dz * ai.t;
+        const junctionBlend = Math.max(0, Math.min(1, ai.t / 0.12, (1 - ai.t) / 0.12));
+        const laneOffset = ai.laneOffset * junctionBlend;
+        const posX = baseX + leftX * laneOffset;
+        const posZ = baseZ + leftZ * laneOffset;
+
+        ai.elevationY = getFlyoverElevationAt(posX, posZ, ai.elevationY);
+        ai.mesh.position.set(posX, ai.elevationY, posZ);
+        ai.mesh.rotation.y = angle;
+    }
+
+    function stepTrafficAI(dt) {
+        for (let i = 0; i < trafficPool.length; i++) {
+            const ai = trafficPool[i];
+            const a = CHENNAI_NODES[ai.fromId];
+            const b = CHENNAI_NODES[ai.toId];
+            const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+
+            // Slow down near junctions/curves
+            const nearJunction = (ai.t > 0.85 || ai.t < 0.12);
+            let targetSpeed = nearJunction ? ai.spec.speed * 0.65 : ai.spec.speed;
+
+            // 1. Obey Red Traffic Signals when approaching destination intersection at ground level
+            if (ai.t > 0.78 && ai.elevationY < 1.5) {
+                const sig = trafficSignals.find(s => s.hubId === ai.toId);
+                if (sig) {
+                    const headingZ = Math.abs(Math.cos(ai.mesh.rotation.y));
+                    const isRed = (headingZ >= 0.5 && (sig.phase === 'EW_GREEN' || sig.phase === 'EW_AMBER')) ||
+                                  (headingZ < 0.5 && (sig.phase === 'NS_GREEN' || sig.phase === 'NS_AMBER'));
+                    if (isRed) {
+                        targetSpeed = 0;
+                    }
+                }
+            }
+
+            // 2. Collision avoidance with Player (same elevation level only)
+            if (Math.abs(ai.elevationY - playerRoot.position.y) < 2.5) {
+                const toPlayerX = playerRoot.position.x - ai.mesh.position.x;
+                const toPlayerZ = playerRoot.position.z - ai.mesh.position.z;
+                const distP = Math.hypot(toPlayerX, toPlayerZ);
+                if (distP < 15) {
+                    const fwdX = Math.sin(ai.mesh.rotation.y);
+                    const fwdZ = Math.cos(ai.mesh.rotation.y);
+                    const dot = (toPlayerX * fwdX + toPlayerZ * fwdZ) / (distP || 1);
+                    if (dot > 0.55) {
+                        targetSpeed = 0;
+                        if (ai.spec.type === '2W' || ai.spec.type === 'AUTO' || ai.spec.type === 'SHARE_AUTO') {
+                            ai.laneOffset = Math.min(getTrafficMaxLaneOffset(ai.road, ai.spec), ai.laneOffset + 1.8 * dt);
+                        }
+                    }
+                }
+            }
+
+            // 3. AI-to-AI spacing (prevent vehicles driving through one another)
+            for (let j = 0; j < trafficPool.length; j++) {
+                if (i === j) continue;
+                const other = trafficPool[j];
+                if (other.fromId !== ai.fromId || other.toId !== ai.toId) continue;
+                if (Math.abs(other.elevationY - ai.elevationY) > 2.5) continue;
+                const gap = (other.t - ai.t) * segLen;
+                const minGap = (ai.spec.l + other.spec.l) * 0.65 + 2.8;
+                if (gap > 0 && gap < minGap && Math.abs(other.laneOffset - ai.laneOffset) < 1.8) {
+                    targetSpeed = Math.min(targetSpeed, other.currentSpeed * 0.7);
+                    if (gap < minGap * 0.75) targetSpeed = 0;
+                }
+            }
+
+            ai.currentSpeed += (targetSpeed - ai.currentSpeed) * Math.min(1, dt * 4.5);
+            ai.t += (ai.currentSpeed * dt) / segLen;
+
+            // Deadlock guard (only when stalled outside red signals)
+            if (ai.currentSpeed < 0.3 && targetSpeed > 1.0) {
+                ai.stalledTimer += dt;
+            } else {
+                ai.stalledTimer = 0;
+            }
+
+            // Transition seamlessly to next connected Chennai road at destination node
+            if (ai.t >= 1.0 || ai.stalledTimer > 14.0) {
+                ai.t = 0;
+                ai.stalledTimer = 0;
+                const nextFrom = ai.toId;
+                const choices = ADJACENCY[nextFrom].filter(e => e.to !== ai.fromId);
+                const chosen = choices.length > 0
+                    ? choices[Math.floor(Math.random() * choices.length)]
+                    : ADJACENCY[nextFrom][0];
+                ai.fromId = nextFrom;
+                ai.toId = chosen.to;
+                ai.road = chosen.road;
+                ai.laneOffset = getTrafficLaneOffset(chosen.road, ai.spec);
+            }
+
+            updateTrafficTransform(ai);
+        }
+    }
+
+    initTrafficPool();
+
+    // ============================================================================
+    // 10. CONTROLS, HORN, CAMERA & CHENNAI LIGHTING CYCLE
+    // ============================================================================
+    const keys = { up: false, down: false, left: false, right: false };
+
+    window.addEventListener('keydown', e => {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+        if (e.code === 'KeyH') triggerHorn();
+        if (e.code === 'KeyC') toggleCameraMode();
+        if (e.code === 'KeyT') toggleTimeOfDay();
+    });
+
+    window.addEventListener('keyup', e => {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    });
+
+    function bindHoldButton(elId, keyName) {
+        const el = document.getElementById(elId);
+        const setTrue = e => { e.preventDefault(); keys[keyName] = true; };
+        const setFalse = e => { e.preventDefault(); keys[keyName] = false; };
+        el.addEventListener('mousedown', setTrue);
+        el.addEventListener('mouseup', setFalse);
+        el.addEventListener('mouseleave', setFalse);
+        el.addEventListener('touchstart', setTrue, { passive: false });
+        el.addEventListener('touchend', setFalse, { passive: false });
+    }
+    bindHoldButton('touch-gas', 'up');
+    bindHoldButton('touch-brake', 'down');
+    bindHoldButton('touch-left', 'left');
+    bindHoldButton('touch-right', 'right');
+
+    let audioCtx = null;
+    function triggerHorn() {
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const now = audioCtx.currentTime;
+            const osc1 = audioCtx.createOscillator();
+            const osc2 = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc1.type = 'sawtooth';
+            osc2.type = 'sawtooth';
+            osc1.frequency.setValueAtTime(410, now);
+            osc2.frequency.setValueAtTime(515, now);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc1.connect(gain); osc2.connect(gain); gain.connect(audioCtx.destination);
+            osc1.start(now); osc2.start(now);
+            osc1.stop(now + 0.28); osc2.stop(now + 0.28);
+        } catch (e) {}
+
+        trafficPool.forEach(ai => {
+            if (ai.mesh.position.distanceTo(playerRoot.position) < 28) {
+                ai.laneOffset = Math.min(getTrafficMaxLaneOffset(ai.road, ai.spec), ai.laneOffset + 1.4);
+            }
+        });
+        showTelemetryToast('Horn: AI Traffic Yielding Left', 'bg-amber-600/90 border-amber-300/50');
+    }
+    document.getElementById('btn-horn').addEventListener('click', triggerHorn);
+
+    let cameraMode = 0; // 0 = Chase, 1 = Hood/Cockpit, 2 = Elevated Flyover Overview
+    function toggleCameraMode() {
+        cameraMode = (cameraMode + 1) % 3;
+    }
+    document.getElementById('btn-camera').addEventListener('click', toggleCameraMode);
+
+    let timeMode = 0; // 0 = Chennai Morning, 1 = Marina Golden Hour, 2 = Evening Rush
+    function toggleTimeOfDay() {
+        timeMode = (timeMode + 1) % 3;
+        const btn = document.getElementById('btn-time-cycle');
+        if (timeMode === 0) {
+            scene.background.setHex(0x7dd3fc);
+            scene.fog.color.setHex(0xbae6fd);
+            dirLight.intensity = 1.15;
+            dirLight.color.setHex(0xfffbeb);
+            btn.textContent = '☀️ DAY';
+        } else if (timeMode === 1) {
+            scene.background.setHex(0xfdba74);
+            scene.fog.color.setHex(0xfed7aa);
+            dirLight.intensity = 1.05;
+            dirLight.color.setHex(0xfb923c);
+            btn.textContent = '🌅 DUSK';
+        } else {
+            scene.background.setHex(0x0f172a);
+            scene.fog.color.setHex(0x1e293b);
+            dirLight.intensity = 0.55;
+            dirLight.color.setHex(0x93c5fd);
+            btn.textContent = '🌙 NIGHT';
+        }
+    }
+    document.getElementById('btn-time-cycle').addEventListener('click', toggleTimeOfDay);
+
+    // ============================================================================
+    // 11. FAIR ECONOMY, FUEL REFUELING & 50 Hz SMOOTHNESS TELEMETRY
+    // ============================================================================
+    const STATE = {
+        OFFLINE: 'OFFLINE',
+        SEARCHING: 'SEARCHING',
+        OFFER_PENDING: 'OFFER_PENDING',
+        TO_PICKUP: 'TO_PICKUP',
+        PIN_GATE: 'PIN_GATE',
+        TO_DROP: 'TO_DROP',
+        SUMMARY: 'SUMMARY'
+    };
+
+    let dutyState = STATE.OFFLINE;
+    let activeRide = null;
+    let offerTimer = 0;
+    let searchTimer = 0;
+    let rideElapsedSec = 0;
+    let tripChallansINR = 0;
+    let lowFuelWarned = false;
+    let nearbyPetrolBunk = null;
+
+    const FIXED_DT = 0.02;
+    let accumulator = 0;
+    let speedMs = 0;
+    let prevSpeedMs = 0;
+    let prevAccelMs2 = 0;
+    let smoothnessScore = 100.0;
+    let penaltyCooldown = 0;
+    let steadyTimer = 0;
+    let currentLean = 0;
+    let currentPitch = 0;
+    let collisionCooldown = 0;
+
+    let toastTimeout = null;
+    function showTelemetryToast(msg, colorClass = 'bg-rose-600/90 border-rose-400/50') {
+        const toast = document.getElementById('telemetry-toast');
+        const inner = document.getElementById('telemetry-toast-inner');
+        inner.textContent = msg;
+        inner.className = `px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg border ${colorClass}`;
+        toast.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => { toast.style.opacity = '0'; }, 1650);
+    }
+
+    function applyMoneyDeduction(amountINR, reason) {
+        const deducted = Math.min(saveState.walletINR, amountINR);
+        if (deducted > 0) {
+            saveState.walletINR -= deducted;
+            tripChallansINR += deducted;
+            persistSaveState();
+            refreshHUDWalletAndVehicle();
+            showTelemetryToast(`-₹${deducted} (${reason})`, 'bg-rose-600/95 border-rose-300/60');
+        }
+    }
+
+    function applySmoothnessPenalty(pts, reason) {
+        if (penaltyCooldown > 0) return;
+        smoothnessScore = Math.max(0, smoothnessScore - pts);
+        penaltyCooldown = 1.2;
+        steadyTimer = 0;
+        if (dutyState === STATE.TO_DROP) {
+            showTelemetryToast(`${reason} (-${pts.toFixed(1)} Smoothness)`);
+        }
+    }
+
+    document.getElementById('btn-refuel-now').addEventListener('click', () => {
+        if (!nearbyPetrolBunk) return;
+        const spec = getCurrentVehicle();
+        const missingLitres = (1.0 - saveState.fuelFraction) * spec.tankLitres;
+        const fullCost = Math.max(10, Math.round(missingLitres * ECONOMY_CONFIG.petrolPricePerLitreINR));
+
+        if (saveState.walletINR <= 0) {
+            // Emergency 25% reserve credit so players are never soft-locked
+            saveState.fuelFraction = Math.min(1.0, saveState.fuelFraction + 0.25);
+            persistSaveState();
+            showTelemetryToast('Emergency Fuel Reserve (+25%)', 'bg-amber-600/90 border-amber-300/50');
+            return;
+        }
+
+        const affordableCost = Math.min(saveState.walletINR, fullCost);
+        const addedFraction = affordableCost / (spec.tankLitres * ECONOMY_CONFIG.petrolPricePerLitreINR);
+        saveState.walletINR -= affordableCost;
+        saveState.fuelFraction = Math.min(1.0, saveState.fuelFraction + addedFraction);
+        lowFuelWarned = false;
+        persistSaveState();
+        refreshHUDWalletAndVehicle();
+        showTelemetryToast(`Refueled at ${nearbyPetrolBunk.brand} (-₹${affordableCost})`, 'bg-emerald-600/90 border-emerald-300/50');
+    });
+
+    function stepPhysics50Hz(dt) {
+        const spec = getCurrentVehicle();
+        const hasFuel = saveState.fuelFraction > 0.001;
+        const maxSpeedMs = (hasFuel ? spec.topSpeedKmh : 24) / 3.6; // Limp-home crawl speed if tank hits 0%
+
+        if (keys.up) {
+            speedMs += spec.accelRate * dt;
+        } else if (keys.down) {
+            if (speedMs > 0.5) speedMs -= spec.brakeRate * dt;
+            else speedMs -= spec.accelRate * 0.55 * dt;
+        } else {
+            speedMs *= Math.pow(0.45, dt);
+            if (Math.abs(speedMs) < 0.08) speedMs = 0;
+        }
+
+        speedMs = Math.max(-maxSpeedMs * 0.35, Math.min(maxSpeedMs, speedMs));
+
+        // Fuel Consumption proportional to distance driven & vehicle mileage
+        if (Math.abs(speedMs) > 0.2 && hasFuel) {
+            const kmDriven = (Math.abs(speedMs) * dt) * ECONOMY_CONFIG.fuelBurnScale;
+            const litresUsed = kmDriven / spec.kmPerLitre;
+            saveState.fuelFraction = Math.max(0, saveState.fuelFraction - (litresUsed / spec.tankLitres));
+
+            if (saveState.fuelFraction < 0.18 && !lowFuelWarned) {
+                lowFuelWarned = true;
+                showTelemetryToast('⚠️ Low Fuel (<18%) — Visit a Chennai Petrol Bunk!', 'bg-amber-600/95 border-amber-300');
+            }
+        }
+
+        // Steering, 2W Lean & 4W Suspension Pitch/Roll
+        const steerInput = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+        const speedFactor = Math.min(1, Math.abs(speedMs) / 4.5);
+        const reverseSign = speedMs >= -0.05 ? 1 : -1;
+        playerRoot.rotation.y += steerInput * spec.turnRate * speedFactor * reverseSign * dt;
+
+        const targetLean = -steerInput * spec.leanAngleMax * speedFactor;
+        currentLean += (targetLean - currentLean) * Math.min(1, dt * 8);
+        playerBodyTilt.rotation.z = currentLean;
+
+        const longAccel = (speedMs - prevSpeedMs) / dt;
+        const targetPitch = Math.max(-0.045, Math.min(0.045, -longAccel * 0.0022));
+        currentPitch += (targetPitch - currentPitch) * Math.min(1, dt * 10);
+        playerBodyTilt.rotation.x = currentPitch;
+
+        playerRoot.position.x += Math.sin(playerRoot.rotation.y) * speedMs * dt;
+        playerRoot.position.z += Math.cos(playerRoot.rotation.y) * speedMs * dt;
+
+        // World boundary clamp
+        playerRoot.position.x = Math.max(-1100, Math.min(600, playerRoot.position.x));
+        playerRoot.position.z = Math.max(-920, Math.min(1020, playerRoot.position.z));
+
+        // Smooth Flyover Deck Elevation Tracking
+        const targetY = getFlyoverElevationAt(playerRoot.position.x, playerRoot.position.z, playerRoot.position.y);
+        playerRoot.position.y += (targetY - playerRoot.position.y) * Math.min(1, dt * 16);
+
+        if (penaltyCooldown > 0) penaltyCooldown -= dt;
+        if (collisionCooldown > 0) collisionCooldown -= dt;
+
+        const jerk = Math.abs((longAccel - prevAccelMs2) / dt);
+        const lateralG = Math.abs(speedMs * steerInput * spec.turnRate * speedFactor);
+        prevSpeedMs = speedMs;
+        prevAccelMs2 = longAccel;
+
+        if (dutyState === STATE.TO_DROP) {
+            if (Math.abs(longAccel) > 2.2 && Math.abs(speedMs) > 3.5) {
+                applySmoothnessPenalty(3.0, 'Harsh Braking/Surge');
+            } else if (lateralG > 3.6) {
+                applySmoothnessPenalty(2.0, 'Sharp Cornering');
+            } else if (jerk > 42.0) {
+                applySmoothnessPenalty(2.0, 'Jerky Throttle');
+            }
+
+            if (Math.abs(speedMs) > 9.5 && playerRoot.position.y < 0.8) {
+                for (const sb of speedBreakers) {
+                    if (Math.hypot(playerRoot.position.x - sb.x, playerRoot.position.z - sb.z) < 2.2) {
+                        applySmoothnessPenalty(2.0, 'Fast Over Speed Breaker');
+                        break;
+                    }
+                }
+            }
+
+            if (penaltyCooldown <= 0 && Math.abs(speedMs) > 3.0) {
+                steadyTimer += dt;
+                if (steadyTimer >= 5.0) {
+                    steadyTimer = 0;
+                    smoothnessScore = Math.min(100, smoothnessScore + 1.0);
+                }
+            }
+        }
+
+        // Non-repeating collision checks (same elevation level only)
+        if (playerRoot.position.y < 1.2) {
+            for (const bar of metroBarricades) {
+                if (Math.hypot(playerRoot.position.x - bar.x, playerRoot.position.z - bar.z) < bar.radius + spec.width * 0.4) {
+                    speedMs *= -0.35;
+                    applySmoothnessPenalty(3.5, 'Grazed Metro Barricade');
+                }
+            }
+        }
+
+        for (const ai of trafficPool) {
+            if (Math.abs(ai.elevationY - playerRoot.position.y) > 2.2) continue;
+            const hitDist = (ai.spec.w + spec.width) * 0.52;
+            if (ai.mesh.position.distanceTo(playerRoot.position) < hitDist) {
+                speedMs *= 0.25;
+                if (collisionCooldown <= 0) {
+                    collisionCooldown = ECONOMY_CONFIG.incidentCooldownSec;
+                    applyMoneyDeduction(ECONOMY_CONFIG.collisionDeductionINR, `Minor Scrape (${ai.spec.type})`);
+                    applySmoothnessPenalty(4.5, `Traffic Contact (${ai.spec.type})`);
+                }
+            }
+        }
+    }
+
+    // ============================================================================
+    // 12. MULTI-TYPE MISSIONS (PASSENGER, PARCEL DELIVERY, RUSH-HOUR & LONG-HAUL)
+    // ============================================================================
+    let activeRoutePath = [];
+
+    function generateChennaiMission() {
+        const veh = getCurrentVehicle();
+        const nodeKeys = Object.keys(CHENNAI_NODES);
+        let pickup, drop;
+
+        if (saveState.completedRides === 0) {
+            pickup = CHENNAI_NODES.porur;
+            drop = CHENNAI_NODES.vadapalani;
+        } else {
+            pickup = CHENNAI_NODES[nodeKeys[Math.floor(Math.random() * nodeKeys.length)]];
+            drop = pickup;
+            while (drop.id === pickup.id) {
+                drop = CHENNAI_NODES[nodeKeys[Math.floor(Math.random() * nodeKeys.length)]];
+            }
+        }
+
+        const path = findShortestNodePath(pickup.id, drop.id);
+        let pathUnits = 0;
+        for (let i = 0; i < path.length - 1; i++) {
+            pathUnits += Math.hypot(path[i + 1].x - path[i].x, path[i + 1].z - path[i].z);
+        }
+
+        const distanceKm = Number(Math.max(2.2, (pathUnits * 12.5) / 1000).toFixed(1));
+        const isLongHaul = distanceKm >= 11.0;
+        const isDelivery = !isLongHaul && Math.random() < 0.30;
+        const isRushHour = (timeMode === 2);
+
+        let mult = veh.fareMult;
+        let missionLabel = 'PASSENGER RIDE';
+        if (isDelivery) {
+            mult *= ECONOMY_CONFIG.deliveryBonusMult;
+            missionLabel = 'EXPRESS PARCEL DELIVERY';
+        } else if (isLongHaul) {
+            mult *= ECONOMY_CONFIG.longDistanceBonusMult;
+            missionLabel = 'LONG-HAUL CORRIDOR';
+        } else if (isRushHour) {
+            mult *= ECONOMY_CONFIG.rushHourBonusMult;
+            missionLabel = 'RUSH-HOUR SURGE';
+        }
+
+        const targetMinutes = Number(Math.max(1.8, (distanceKm / 26) * 60 * 0.42).toFixed(1));
+        const baseFare = Math.round((ECONOMY_CONFIG.basePickupFeeINR + distanceKm * ECONOMY_CONFIG.perKmRateINR) * mult);
+        const pax = isDelivery ? 0 : (Math.floor(Math.random() * veh.pax) + 1);
+
+        return {
+            pickup,
+            drop,
+            path,
+            distanceKm,
+            targetMinutes,
+            baseFare,
+            pax,
+            isDelivery,
+            missionLabel,
+            paymentMode: Math.random() > 0.3 ? 'UPI' : 'CASH',
+            pin: Math.floor(1000 + Math.random() * 9000).toString()
+        };
+    }
+
+    function setDutyState(newState) {
+        dutyState = newState;
+
+        const btnDuty = document.getElementById('btn-duty-toggle');
+        const offerCard = document.getElementById('incoming-offer-card');
+        const pinModal = document.getElementById('pin-boarding-modal');
+        const summaryModal = document.getElementById('trip-summary-modal');
+        const topBanner = document.getElementById('active-ride-top-banner');
+
+        offerCard.classList.toggle('hidden', dutyState !== STATE.OFFER_PENDING);
+        pinModal.classList.toggle('hidden', dutyState !== STATE.PIN_GATE);
+        summaryModal.classList.toggle('hidden', dutyState !== STATE.SUMMARY);
+        topBanner.classList.toggle('hidden', !(dutyState === STATE.TO_PICKUP || dutyState === STATE.TO_DROP));
+
+        if (dutyState === STATE.OFFLINE) {
+            btnDuty.classList.remove('hidden');
+            btnDuty.textContent = 'GO ONLINE';
+            btnDuty.className = 'px-6 py-2.5 sm:px-8 sm:py-3 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm tracking-wider uppercase shadow-xl pulse-online transition';
+            zoneBeaconGroup.visible = false;
+            activeRoutePath = [];
+        } else if (dutyState === STATE.SEARCHING) {
+            btnDuty.classList.remove('hidden');
+            btnDuty.textContent = 'SEARCHING CHENNAI RIDES... (OFFLINE)';
+            btnDuty.className = 'px-5 py-2.5 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 font-bold text-xs tracking-wider uppercase shadow-xl transition';
+            zoneBeaconGroup.visible = false;
+            activeRoutePath = [];
+            searchTimer = 1.6;
+        } else {
+            btnDuty.classList.add('hidden');
+        }
+
+        if (dutyState === STATE.TO_PICKUP && activeRide) {
+            zoneBeaconGroup.visible = true;
+            zoneBeaconGroup.position.set(activeRide.pickup.x, 0, activeRide.pickup.z);
+            beaconRing.material.color.setHex(0x10b981);
+            beaconBeam.material.color.setHex(0x10b981);
+            document.getElementById('ride-type-badge').textContent = activeRide.isDelivery ? 'PARCEL' : 'PASSENGER';
+            document.getElementById('ride-phase-badge').textContent = 'PICKUP';
+            document.getElementById('ride-phase-badge').className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300';
+            document.getElementById('ride-destination-title').textContent = `Pickup: ${activeRide.pickup.name}`;
+            // Compute nearest node to player for GPS path to pickup
+            let nearest = CHENNAI_NODES.porur;
+            let bestD = Infinity;
+            Object.values(CHENNAI_NODES).forEach(n => {
+                const d = Math.hypot(n.x - playerRoot.position.x, n.z - playerRoot.position.z);
+                if (d < bestD) { bestD = d; nearest = n; }
+            });
+            activeRoutePath = findShortestNodePath(nearest.id, activeRide.pickup.id);
+        } else if (dutyState === STATE.TO_DROP && activeRide) {
+            zoneBeaconGroup.visible = true;
+            zoneBeaconGroup.position.set(activeRide.drop.x, 0, activeRide.drop.z);
+            beaconRing.material.color.setHex(0xf43f5e);
+            beaconBeam.material.color.setHex(0xf43f5e);
+            document.getElementById('ride-phase-badge').textContent = 'DROP';
+            document.getElementById('ride-phase-badge').className = 'px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300';
+            document.getElementById('ride-destination-title').textContent = `Drop: ${activeRide.drop.name}`;
+            activeRoutePath = activeRide.path;
+        }
+    }
+
+    document.getElementById('btn-duty-toggle').addEventListener('click', () => {
+        if (dutyState === STATE.OFFLINE) setDutyState(STATE.SEARCHING);
+        else if (dutyState === STATE.SEARCHING) setDutyState(STATE.OFFLINE);
+    });
+    document.getElementById('btn-accept-ride').addEventListener('click', () => setDutyState(STATE.TO_PICKUP));
+    document.getElementById('btn-decline-ride').addEventListener('click', () => setDutyState(STATE.SEARCHING));
+
+    document.getElementById('btn-start-trip').addEventListener('click', () => {
+        rideElapsedSec = 0;
+        tripChallansINR = 0;
+        smoothnessScore = 100.0;
+        steadyTimer = 0;
+        setDutyState(STATE.TO_DROP);
+    });
+
+    document.getElementById('btn-close-summary').addEventListener('click', () => setDutyState(STATE.SEARCHING));
+
+    function presentRideOffer() {
+        activeRide = generateChennaiMission();
+        offerTimer = 14.0;
+        document.getElementById('offer-mission-tag').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>${activeRide.missionLabel}`;
+        document.getElementById('offer-pickup').textContent = activeRide.pickup.name;
+        document.getElementById('offer-drop').textContent = activeRide.drop.name;
+        document.getElementById('offer-fare').textContent = `₹${activeRide.baseFare}`;
+        document.getElementById('offer-distance').textContent = `${activeRide.distanceKm} km`;
+        const mins = Math.floor(activeRide.targetMinutes);
+        const secs = Math.round((activeRide.targetMinutes - mins) * 60);
+        document.getElementById('offer-time').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        document.getElementById('offer-payment-badge').textContent = activeRide.isDelivery
+            ? `${activeRide.paymentMode} • PARCEL`
+            : `${activeRide.paymentMode} • ${activeRide.pax} PAX`;
+        setDutyState(STATE.OFFER_PENDING);
+    }
+
+    function completeActiveTrip() {
+        const actualMinutes = rideElapsedSec / 60.0;
+        const breakdown = FareCalculator.calculatePayout(
+            activeRide.baseFare,
+            activeRide.targetMinutes,
+            actualMinutes,
+            smoothnessScore
+        );
+
+        saveState.walletINR += breakdown.finalPayoutINR;
+        saveState.completedRides += 1;
+        persistSaveState();
+        refreshHUDWalletAndVehicle();
+
+        document.getElementById('summary-badge').textContent = activeRide.missionLabel;
+        document.getElementById('summary-route-label').textContent = `${activeRide.pickup.area} → ${activeRide.drop.area}`;
+        document.getElementById('summary-final-payout').textContent = `₹${breakdown.finalPayoutINR}`;
+        document.getElementById('summary-base-fare').textContent = `₹${breakdown.baseFare}`;
+
+        const eMin = Math.floor(rideElapsedSec / 60);
+        const eSec = Math.floor(rideElapsedSec % 60);
+        document.getElementById('summary-time-taken').textContent = `${String(eMin).padStart(2, '0')}:${String(eSec).padStart(2, '0')}`;
+        document.getElementById('summary-time-delta').textContent = breakdown.latePenaltyINR > 0
+            ? `-₹${breakdown.latePenaltyINR} (Late)`
+            : 'On Time (₹0)';
+        document.getElementById('summary-time-delta').className = breakdown.latePenaltyINR > 0
+            ? 'mono font-bold text-rose-400'
+            : 'mono font-bold text-emerald-400';
+
+        document.getElementById('summary-smooth-score').textContent = Math.round(breakdown.smoothnessScore);
+        const sign = breakdown.smoothnessDeltaINR >= 0 ? '+' : '';
+        document.getElementById('summary-smooth-delta').textContent = `${sign}₹${breakdown.smoothnessDeltaINR} (${breakdown.smoothMult.toFixed(2)}x)`;
+        document.getElementById('summary-smooth-delta').className = breakdown.smoothnessDeltaINR >= 0
+            ? 'mono font-bold text-emerald-400'
+            : 'mono font-bold text-rose-400';
+
+        document.getElementById('summary-challan-delta').textContent = tripChallansINR > 0 ? `-₹${tripChallansINR}` : '₹0 (Clean)';
+        document.getElementById('summary-challan-delta').className = tripChallansINR > 0 ? 'mono font-bold text-rose-400' : 'mono font-bold text-emerald-400';
+
+        const nextVeh = VEHICLE_CATALOG.find(v => !saveState.unlockedIds.includes(v.id)) || VEHICLE_CATALOG[VEHICLE_CATALOG.length - 1];
+        document.getElementById('summary-next-vehicle').textContent = nextVeh.name;
+        document.getElementById('summary-progress-text').textContent = `₹${saveState.walletINR.toLocaleString()} / ₹${nextVeh.price.toLocaleString()}`;
+        const pct = nextVeh.price > 0 ? Math.min(100, (saveState.walletINR / nextVeh.price) * 100) : 100;
+        document.getElementById('summary-progress-bar').style.width = `${pct}%`;
+
+        setDutyState(STATE.SUMMARY);
+    }
+
+    // ============================================================================
+    // 13. GARAGE UI & FUEL HUD REFRESH
+    // ============================================================================
+    function refreshHUDWalletAndVehicle() {
+        const veh = getCurrentVehicle();
+        document.getElementById('hud-wallet').textContent = `₹${saveState.walletINR.toLocaleString()}`;
+        document.getElementById('garage-wallet-display').textContent = `₹${saveState.walletINR.toLocaleString()}`;
+        document.getElementById('hud-vehicle-badge').textContent = veh.name;
+    }
+
+    function renderGarageModal() {
+        refreshHUDWalletAndVehicle();
+        const container = document.getElementById('garage-vehicle-list');
+        container.innerHTML = '';
+
+        VEHICLE_CATALOG.forEach(veh => {
+            const unlocked = saveState.unlockedIds.includes(veh.id);
+            const equipped = saveState.equippedId === veh.id;
+            const canAfford = saveState.walletINR >= veh.price;
+
+            const card = document.createElement('div');
+            card.className = `rounded-2xl p-4 border transition flex flex-col justify-between ${
+                equipped ? 'bg-emerald-950/50 border-emerald-400' : 'bg-slate-900/80 border-slate-700/80'
+            }`;
+
+            let actionHtml = '';
+            if (equipped) {
+                actionHtml = `<span class="w-full py-2 rounded-xl bg-emerald-500/20 text-emerald-300 text-center text-xs font-black uppercase">EQUIPPED</span>`;
+            } else if (unlocked) {
+                actionHtml = `<button data-equip="${veh.id}" class="w-full py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold uppercase transition">SELECT VEHICLE</button>`;
+            } else {
+                actionHtml = `<button data-buy="${veh.id}" ${canAfford ? '' : 'disabled'} class="w-full py-2 rounded-xl ${
+                    canAfford ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-black' : 'bg-slate-800 text-slate-500 cursor-not-allowed font-bold'
+                } text-xs uppercase transition">
+                    ${canAfford ? `UNLOCK FOR ₹${veh.price.toLocaleString()}` : `LOCKED • ₹${veh.price.toLocaleString()}`}
+                </button>`;
+            }
+
+            card.innerHTML = `
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-slate-800 text-amber-300">Tier ${veh.tier}</span>
+                        <span class="mono text-xs font-bold text-emerald-400">${veh.fareMult.toFixed(2)}x Fare</span>
+                    </div>
+                    <h3 class="text-base font-black text-white mt-2">${veh.name}</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">${veh.subtitle}</p>
+                    <div class="mt-3 flex items-center gap-3 text-[11px] text-slate-300 font-semibold">
+                        <span>👥 ${veh.pax} Pax</span>
+                        <span>⚡ ${veh.topSpeedKmh} km/h</span>
+                        <span>⛽ ${veh.kmPerLitre} km/L</span>
+                    </div>
+                </div>
+                <div class="mt-3.5">${actionHtml}</div>
+            `;
+            container.appendChild(card);
+        });
+
+        container.querySelectorAll('[data-equip]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                saveState.equippedId = btn.getAttribute('data-equip');
+                persistSaveState();
+                buildVehicleMesh(getCurrentVehicle());
+                renderGarageModal();
+            });
+        });
+
+        container.querySelectorAll('[data-buy]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const id = btn.getAttribute('data-buy');
+                const veh = VEHICLE_CATALOG.find(v => v.id === id);
+                if (veh && saveState.walletINR >= veh.price) {
+                    saveState.walletINR -= veh.price;
+                    saveState.unlockedIds.push(id);
+                    saveState.equippedId = id;
+                    saveState.fuelFraction = 1.0;
+                    persistSaveState();
+                    buildVehicleMesh(veh);
+                    renderGarageModal();
+                    showTelemetryToast(`Unlocked ${veh.name}! (Full Tank Included)`, 'bg-emerald-600/90 border-emerald-300/50');
+                }
+            });
+        });
+    }
+
+    document.getElementById('btn-open-garage').addEventListener('click', () => {
+        renderGarageModal();
+        document.getElementById('garage-modal').classList.remove('hidden');
+    });
+    document.getElementById('btn-close-garage').addEventListener('click', () => {
+        document.getElementById('garage-modal').classList.add('hidden');
+    });
+    refreshHUDWalletAndVehicle();
+
+    // ============================================================================
+    // 14. REAL-GEOMETRY GPS MINIMAP RENDERER (Roads, Flyovers, Petrol Bunks & Route)
+    // ============================================================================
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const mCtx = minimapCanvas.getContext('2d');
+    minimapCanvas.width = 180;
+    minimapCanvas.height = 180;
+
+    const mapOpenButton = document.getElementById('map-open-button');
+    const mapModal = document.getElementById('map-modal');
+    const mapCloseButton = document.getElementById('btn-close-map');
+    const fullMapCanvas = document.getElementById('full-map-canvas');
+    const fullMapCtx = fullMapCanvas.getContext('2d');
+    const FULL_MAP_LABEL_OFFSETS = {
+        anna_nagar: [8, -12],
+        koyambedu: [8, 17],
+        vadapalani: [-8, -13],
+        kodambakkam: [8, -12],
+        t_nagar: [8, 17],
+        ashok_nagar: [-8, 18],
+        porur: [8, -12],
+        kundrathur: [8, -8],
+        kathipara: [-8, -12],
+        saidapet: [8, 17],
+        pallavaram: [8, -8],
+        tambaram: [8, -8],
+        poonamallee: [-8, -8]
+    };
+
+    function drawChennaiMap(ctx, width, height, fitAll) {
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(0, 0, width, height);
+
+        const px = playerRoot.position.x;
+        const pz = playerRoot.position.z;
+        let toScreen;
+        let scale;
+
+        if (fitAll) {
+            const mapPoints = Object.values(CHENNAI_NODES)
+                .concat(PETROL_STATIONS)
+                .concat(FLYOVER_STRUCTURES.flatMap(fo => [{ x: fo.x1, z: fo.z1 }, { x: fo.x2, z: fo.z2 }]));
+            const minX = Math.min(...mapPoints.map(point => point.x));
+            const maxX = Math.max(...mapPoints.map(point => point.x));
+            const minZ = Math.min(...mapPoints.map(point => point.z));
+            const maxZ = Math.max(...mapPoints.map(point => point.z));
+            const useLegend = width >= 700;
+            const mapAreaWidth = useLegend ? width * 0.68 : width;
+            const padding = Math.max(36, Math.min(width, height) * 0.07);
+            scale = Math.min(
+                (mapAreaWidth - padding * 2) / Math.max(1, maxX - minX),
+                (height - padding * 2) / Math.max(1, maxZ - minZ)
+            );
+            const mapWidth = (maxX - minX) * scale;
+            const mapHeight = (maxZ - minZ) * scale;
+            const left = (mapAreaWidth - mapWidth) / 2;
+            const top = (height - mapHeight) / 2;
+            toScreen = point => ({
+                x: left + (point.x - minX) * scale,
+                y: top + (point.z - minZ) * scale
+            });
+        } else {
+            scale = 0.095;
+            toScreen = point => ({
+                x: width / 2 + (point.x - px) * scale,
+                y: height / 2 + (point.z - pz) * scale
+            });
+        }
+
+        CHENNAI_ROADS.forEach(road => {
+            const a = CHENNAI_NODES[road.from];
+            const b = CHENNAI_NODES[road.to];
+            const start = toScreen(a);
+            const end = toScreen(b);
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = fitAll ? Math.max(2.5, scale * 8) : 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(start.x, start.y);
+            ctx.lineTo(end.x, end.y);
+            ctx.stroke();
+        });
+
+        FLYOVER_STRUCTURES.forEach(fo => {
+            const start = toScreen({ x: fo.x1, z: fo.z1 });
+            const end = toScreen({ x: fo.x2, z: fo.z2 });
+            ctx.strokeStyle = '#eab308';
+            ctx.lineWidth = fitAll ? Math.max(1.5, scale * 5) : 2;
+            ctx.beginPath();
+            ctx.moveTo(start.x, start.y);
+            ctx.lineTo(end.x, end.y);
+            ctx.stroke();
+        });
+
+        if ((dutyState === STATE.TO_PICKUP || dutyState === STATE.TO_DROP) && activeRoutePath.length > 0) {
+            const playerPoint = toScreen({ x: px, z: pz });
+            ctx.strokeStyle = dutyState === STATE.TO_PICKUP ? '#10b981' : '#f43f5e';
+            ctx.lineWidth = fitAll ? 4 : 3.5;
+            ctx.beginPath();
+            ctx.moveTo(playerPoint.x, playerPoint.y);
+            activeRoutePath.forEach(node => {
+                const point = toScreen(node);
+                ctx.lineTo(point.x, point.y);
+            });
+            ctx.stroke();
+
+            const dest = activeRoutePath[activeRoutePath.length - 1];
+            const point = toScreen(dest);
+            ctx.fillStyle = dutyState === STATE.TO_PICKUP ? '#10b981' : '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, fitAll ? 6 : 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        PETROL_STATIONS.forEach(bunk => {
+            const point = toScreen(bunk);
+            const size = fitAll ? 7 : 5;
+            ctx.fillStyle = '#fb923c';
+            ctx.fillRect(point.x - size / 2, point.y - size / 2, size, size);
+        });
+
+        const mapNodes = Object.values(CHENNAI_NODES);
+        mapNodes.forEach((node, index) => {
+            const point = toScreen(node);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, fitAll ? 4 : 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            if (fitAll && width >= 700) {
+                ctx.fillStyle = '#0f172a';
+                ctx.font = 'bold 8px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(String(index + 1), point.x, point.y);
+            } else if (fitAll) {
+                const [offsetX, offsetY] = FULL_MAP_LABEL_OFFSETS[node.id] || [8, -8];
+                const labelX = point.x + offsetX;
+                const labelY = point.y + offsetY;
+                ctx.font = '9px Inter, sans-serif';
+                ctx.textAlign = offsetX < 0 ? 'right' : 'left';
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#090d16';
+                ctx.strokeText(node.area, labelX, labelY);
+                ctx.fillStyle = '#f8fafc';
+                ctx.fillText(node.area, labelX, labelY);
+            }
+        });
+
+        if (fitAll && width >= 700) {
+            const legendX = width * 0.71;
+            const rowHeight = Math.min(22, (height - 28) / mapNodes.length);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(width * 0.69, 12);
+            ctx.lineTo(width * 0.69, height - 12);
+            ctx.stroke();
+            ctx.font = '11px Inter, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            mapNodes.forEach((node, index) => {
+                const y = 14 + rowHeight * (index + 0.5);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fillText(String(index + 1).padStart(2, '0'), legendX, y);
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fillText(node.area, legendX + 25, y);
+            });
+        }
+
+        const playerPoint = toScreen({ x: px, z: pz });
+        ctx.save();
+        ctx.translate(playerPoint.x, playerPoint.y);
+        ctx.rotate(-playerRoot.rotation.y);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(0, 6.5);
+        ctx.lineTo(-4.5, -5);
+        ctx.lineTo(4.5, -5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function renderMinimap() {
+        drawChennaiMap(mCtx, minimapCanvas.width, minimapCanvas.height, false);
+    }
+
+    function renderExpandedMap() {
+        if (mapModal.classList.contains('hidden')) return;
+        const rect = fullMapCanvas.getBoundingClientRect();
+        const pixelRatio = window.devicePixelRatio || 1;
+        const pixelWidth = Math.max(1, Math.round(rect.width * pixelRatio));
+        const pixelHeight = Math.max(1, Math.round(rect.height * pixelRatio));
+        if (fullMapCanvas.width !== pixelWidth || fullMapCanvas.height !== pixelHeight) {
+            fullMapCanvas.width = pixelWidth;
+            fullMapCanvas.height = pixelHeight;
+        }
+        fullMapCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+        drawChennaiMap(fullMapCtx, rect.width, rect.height, true);
+    }
+
+    function closeMapModal() {
+        mapModal.classList.add('hidden');
+        mapModal.classList.remove('flex');
+        mapOpenButton.setAttribute('aria-expanded', 'false');
+        mapOpenButton.focus();
+    }
+
+    mapOpenButton.addEventListener('click', () => {
+        mapModal.classList.remove('hidden');
+        mapModal.classList.add('flex');
+        mapOpenButton.setAttribute('aria-expanded', 'true');
+        renderExpandedMap();
+        mapCloseButton.focus();
+    });
+    mapOpenButton.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            mapOpenButton.click();
+        }
+    });
+    mapCloseButton.addEventListener('click', closeMapModal);
+    mapModal.addEventListener('click', event => {
+        if (event.target === mapModal) closeMapModal();
+    });
+    window.addEventListener('resize', renderExpandedMap);
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !mapModal.classList.contains('hidden')) closeMapModal();
+    });
+
+    // ============================================================================
+    // 15. MAIN RENDER, TELEMETRY & PROXIMITY LOOP
+    // ============================================================================
+    let lastFrameTime = performance.now();
+
+    function updateHUDAndMission(dt) {
+        document.getElementById('hud-speed').textContent = Math.round(Math.abs(speedMs) * 3.6);
+        document.getElementById('hud-elevation-badge').textContent = playerRoot.position.y > 1.5 ? `FLYOVER +${Math.round(playerRoot.position.y)}m` : 'GND';
+
+        // Fuel Bar Update
+        const fuelPct = Math.round(saveState.fuelFraction * 100);
+        document.getElementById('hud-fuel-text').textContent = `${fuelPct}%`;
+        const fuelBar = document.getElementById('hud-fuel-bar');
+        fuelBar.style.width = `${fuelPct}%`;
+        fuelBar.className = fuelPct > 25 ? 'h-full bg-emerald-400 transition-all duration-200'
+            : (fuelPct > 12 ? 'h-full bg-amber-400 transition-all duration-200' : 'h-full bg-rose-500 transition-all duration-200');
+
+        // Check Petrol Bunk Proximity for Refueling
+        nearbyPetrolBunk = null;
+        for (const bunk of PETROL_STATIONS) {
+            if (Math.hypot(playerRoot.position.x - bunk.x, playerRoot.position.z - bunk.z) < 12 && playerRoot.position.y < 1.5) {
+                nearbyPetrolBunk = bunk;
+                break;
+            }
+        }
+        const refuelBanner = document.getElementById('refuel-banner');
+        if (nearbyPetrolBunk && saveState.fuelFraction < 0.96) {
+            const spec = getCurrentVehicle();
+            const missingL = (1.0 - saveState.fuelFraction) * spec.tankLitres;
+            const cost = Math.max(10, Math.round(missingL * ECONOMY_CONFIG.petrolPricePerLitreINR));
+            document.getElementById('refuel-station-name').textContent = `${nearbyPetrolBunk.brand} — ${nearbyPetrolBunk.area}`;
+            document.getElementById('refuel-cost-info').textContent = `Refill ${missingL.toFixed(1)}L: ₹${cost} (₹${ECONOMY_CONFIG.petrolPricePerLitreINR}/L)`;
+            refuelBanner.classList.remove('hidden');
+        } else {
+            refuelBanner.classList.add('hidden');
+        }
+
+        // Nearest Chennai Area & Road Name
+        let closestNode = CHENNAI_NODES.porur;
+        let minNodeDist = Infinity;
+        Object.values(CHENNAI_NODES).forEach(n => {
+            const d = Math.hypot(playerRoot.position.x - n.x, playerRoot.position.z - n.z);
+            if (d < minNodeDist) { minNodeDist = d; closestNode = n; }
+        });
+        document.getElementById('hud-zone-label').textContent = closestNode.area.toUpperCase();
+
+        let closestRoad = CHENNAI_ROADS[0];
+        let minRoadDist = Infinity;
+        CHENNAI_ROADS.forEach(r => {
+            const a = CHENNAI_NODES[r.from];
+            const b = CHENNAI_NODES[r.to];
+            const d = pointToSegmentDist(playerRoot.position.x, playerRoot.position.z, a.x, a.z, b.x, b.z);
+            if (d < minRoadDist) { minRoadDist = d; closestRoad = r; }
+        });
+        document.getElementById('hud-road-label').textContent = closestRoad.name.toUpperCase();
+
+        // Smoothness Gauge Ring
+        const roundedSmooth = Math.round(smoothnessScore);
+        document.getElementById('hud-smoothness-val').textContent = roundedSmooth;
+        const arc = document.getElementById('smoothness-arc');
+        arc.setAttribute('stroke-dasharray', `${roundedSmooth}, 100`);
+
+        const statusEl = document.getElementById('hud-smoothness-status');
+        if (roundedSmooth >= 90) {
+            arc.setAttribute('class', 'text-emerald-400 transition-all duration-200');
+            statusEl.textContent = 'Optimal (+10–15%)';
+            statusEl.className = 'text-[10px] font-bold text-emerald-400';
+        } else if (roundedSmooth >= 70) {
+            arc.setAttribute('class', 'text-amber-400 transition-all duration-200');
+            statusEl.textContent = 'Standard (1.00x)';
+            statusEl.className = 'text-[10px] font-bold text-amber-400';
+        } else {
+            arc.setAttribute('class', 'text-rose-500 transition-all duration-200');
+            statusEl.textContent = 'Rough Penalty';
+            statusEl.className = 'text-[10px] font-bold text-rose-400';
+        }
+
+        // Mission / Duty State Progression
+        if (dutyState === STATE.SEARCHING) {
+            searchTimer -= dt;
+            if (searchTimer <= 0) presentRideOffer();
+        } else if (dutyState === STATE.OFFER_PENDING) {
+            offerTimer -= dt;
+            document.getElementById('offer-timer-bar').style.width = `${Math.max(0, (offerTimer / 14) * 100)}%`;
+            if (offerTimer <= 0) setDutyState(STATE.SEARCHING);
+        } else if (dutyState === STATE.TO_PICKUP && activeRide) {
+            const distUnits = Math.hypot(playerRoot.position.x - activeRide.pickup.x, playerRoot.position.z - activeRide.pickup.z);
+            document.getElementById('ride-dist-remaining').textContent = `${((distUnits * 12.5) / 1000).toFixed(1)} km`;
+            document.getElementById('hud-countdown').textContent = '--:--';
+            document.getElementById('hud-live-fare').textContent = `₹${activeRide.baseFare}`;
+
+            if (distUnits < 12.5 && Math.abs(speedMs) < 3.5 && playerRoot.position.y < 1.5) {
+                speedMs = 0;
+                document.getElementById('boarding-title').textContent = activeRide.isDelivery ? 'Parcel Pickup Ready!' : 'Passenger Arrived!';
+                document.getElementById('boarding-pin-code').textContent = activeRide.pin;
+                setDutyState(STATE.PIN_GATE);
+            }
+        } else if (dutyState === STATE.TO_DROP && activeRide) {
+            rideElapsedSec += dt;
+            const distUnits = Math.hypot(playerRoot.position.x - activeRide.drop.x, playerRoot.position.z - activeRide.drop.z);
+            document.getElementById('ride-dist-remaining').textContent = `${((distUnits * 12.5) / 1000).toFixed(1)} km`;
+
+            const targetSec = activeRide.targetMinutes * 60;
+            const remaining = targetSec - rideElapsedSec;
+            const absSec = Math.abs(Math.round(remaining));
+            const sign = remaining < 0 ? '-' : '';
+            const cdEl = document.getElementById('hud-countdown');
+            cdEl.textContent = `${sign}${String(Math.floor(absSec / 60)).padStart(2, '0')}:${String(absSec % 60).padStart(2, '0')}`;
+            cdEl.className = remaining < 0
+                ? 'mono text-base sm:text-lg font-extrabold text-rose-400'
+                : (remaining < 45 ? 'mono text-base sm:text-lg font-extrabold text-amber-300' : 'mono text-base sm:text-lg font-extrabold text-white');
+
+            const livePayout = FareCalculator.calculatePayout(
+                activeRide.baseFare,
+                activeRide.targetMinutes,
+                rideElapsedSec / 60.0,
+                smoothnessScore
+            );
+            document.getElementById('hud-live-fare').textContent = `₹${livePayout.finalPayoutINR}`;
+
+            if (distUnits < 13.0 && Math.abs(speedMs) < 4.5 && playerRoot.position.y < 1.5) {
+                speedMs = 0;
+                completeActiveTrip();
+            }
+        }
+
+        // Camera Modes: 0 = Chase, 1 = Cockpit/Hood, 2 = Elevated Flyover Overview
+        const spec = getCurrentVehicle();
+        const camDist = cameraMode === 0 ? (9.5 + spec.length * 0.75) : (cameraMode === 1 ? 1.8 : 22.0);
+        const camHeight = cameraMode === 0 ? (4.4 + spec.height * 0.65) : (cameraMode === 1 ? (spec.height + 0.75) : 13.5);
+
+        const desiredCamX = playerRoot.position.x - Math.sin(playerRoot.rotation.y) * camDist;
+        const desiredCamZ = playerRoot.position.z - Math.cos(playerRoot.rotation.y) * camDist;
+        const desiredCamY = playerRoot.position.y + camHeight;
+
+        camera.position.x += (desiredCamX - camera.position.x) * Math.min(1, dt * 8.5);
+        camera.position.z += (desiredCamZ - camera.position.z) * Math.min(1, dt * 8.5);
+        camera.position.y += (desiredCamY - camera.position.y) * Math.min(1, dt * 8.5);
+
+        camera.lookAt(
+            playerRoot.position.x + Math.sin(playerRoot.rotation.y) * 10,
+            playerRoot.position.y + 1.4,
+            playerRoot.position.z + Math.cos(playerRoot.rotation.y) * 10
+        );
+
+        dirLight.position.set(playerRoot.position.x + 120, 220, playerRoot.position.z + 90);
+        dirLight.target.position.copy(playerRoot.position);
+    }
+
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const frameDt = Math.min(0.1, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+
+        accumulator += frameDt;
+        while (accumulator >= FIXED_DT) {
+            stepPhysics50Hz(FIXED_DT);
+            accumulator -= FIXED_DT;
+        }
+
+        updateTrafficSignals(frameDt);
+        stepTrafficAI(frameDt);
+        stepMarketCrowd(frameDt);
+        updateHUDAndMission(frameDt);
+        renderMinimap();
+        renderExpandedMap();
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = () => {
+        animate(performance.now());
+    };
+    </script>
+</body>
+</html>
