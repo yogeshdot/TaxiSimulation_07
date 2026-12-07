@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Namma Ride Chennai — Realistic 3D Chennai City Driving Simulator</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -10,13 +10,18 @@
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
         body, html {
-            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+            overscroll-behavior: none; touch-action: none;
             font-family: 'Inter', sans-serif; background-color: #0b1120; color: #f8fafc;
         }
         #game-canvas {
-            display: block; width: 100%; height: 100%; touch-action: none;
+            position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none;
         }
         #full-map-canvas { touch-action: none; }
+        #mobile-start-screen { display: none; }
+        #mobile-start-screen.is-active { display: flex; }
+        .touch-control { touch-action: none; -webkit-tap-highlight-color: transparent; }
+        .touch-control.is-pressed { transform: scale(0.94); filter: brightness(1.25); }
         .mono { font-family: 'JetBrains Mono', monospace; }
         .glass {
             background: rgba(15, 23, 42, 0.86);
@@ -37,15 +42,123 @@
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
         ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.6); border-radius: 999px; }
+
+        @media (max-width: 760px), (pointer: coarse) {
+            #top-hud {
+                padding: calc(env(safe-area-inset-top) + 6px) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+            }
+            #map-open-button {
+                width: clamp(76px, 22vw, 100px);
+                height: clamp(76px, 22vw, 100px);
+            }
+            #top-hud > #active-ride-top-banner {
+                position: fixed;
+                top: calc(env(safe-area-inset-top) + 160px);
+                left: 50%;
+                transform: translateX(-50%);
+                width: min(250px, 72vw);
+                max-width: 72vw;
+            }
+            #driver-controls {
+                padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+                gap: 6px;
+            }
+            #touch-left, #touch-right, #touch-brake, #touch-reverse, #touch-gas {
+                width: clamp(54px, 15vw, 64px);
+                height: clamp(54px, 15vw, 64px);
+                min-width: 54px;
+                min-height: 54px;
+            }
+            #touch-reverse { display: flex; }
+            #btn-horn, #btn-camera, #btn-time-cycle {
+                min-height: 40px;
+                padding: 5px;
+                font-size: 9px;
+                white-space: nowrap;
+            }
+            #driver-center-controls { flex: 1 1 0; min-width: 0; }
+            #driver-utility-panel { max-width: 100%; justify-content: center; gap: 4px; padding: 5px; }
+            #btn-duty-toggle { max-width: 100%; padding: 7px 10px; font-size: 10px; white-space: nowrap; overflow: hidden; }
+            #incoming-offer-card {
+                bottom: calc(76px + env(safe-area-inset-bottom));
+                max-height: min(64dvh, 430px);
+                overflow-y: auto;
+            }
+            #map-modal > div { height: 92dvh; padding: 10px; }
+            #mobile-start-screen {
+                padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                touch-action: pan-y;
+            }
+            #mobile-start-screen > div {
+                max-height: calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 24px));
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                touch-action: pan-y;
+            }
+        }
+        @media (max-height: 640px) {
+            #mobile-start-screen > div { padding: 14px; }
+            #mobile-start-screen .h-16 { width: 48px; height: 48px; margin-bottom: 8px; font-size: 30px; }
+            #mobile-start-screen #mobile-tutorial { margin-top: 12px; padding: 12px; }
+            #mobile-start-screen #mobile-play-button { margin-top: 12px; padding-top: 12px; padding-bottom: 12px; }
+            #mobile-start-screen > div > p:last-child { margin-top: 8px; }
+        }
+        @media (max-height: 640px) and (orientation: landscape) {
+            #mobile-start-screen > div { max-width: min(640px, 100%); }
+            #mobile-start-screen #mobile-tutorial ul {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 4px 10px;
+            }
+            #mobile-start-screen #mobile-tutorial ul > li { margin-top: 0; font-size: 10px; line-height: 1.25; }
+        }
+        @media (max-width: 760px) and (orientation: portrait) {
+            #touch-steering-controls, #touch-pedals { flex-direction: column; gap: 5px; }
+            #touch-pedals { flex-wrap: nowrap; }
+            #driver-center-controls { max-width: calc(100vw - 148px); }
+            #driver-utility-panel { flex-wrap: wrap; }
+            #btn-horn, #btn-camera, #btn-time-cycle { flex: 1 1 0; min-width: 32px; }
+            #active-ride-top-banner { top: calc(env(safe-area-inset-top) + 160px); }
+            #incoming-offer-card { bottom: calc(188px + env(safe-area-inset-bottom)); }
+        }
+        @media (max-width: 360px) {
+            #btn-horn, #btn-camera, #btn-time-cycle { font-size: 8px; padding: 4px 3px; }
+            #driver-utility-panel { gap: 2px; padding: 4px; }
+            #touch-left, #touch-right, #touch-brake, #touch-reverse, #touch-gas { min-width: 52px; min-height: 52px; }
+        }
     </style>
 </head>
-<body class="relative w-screen h-screen overflow-hidden">
+<body class="relative overflow-hidden">
 
     <!-- 3D Three.js Canvas -->
     <canvas id="game-canvas"></canvas>
 
+    <div id="mobile-start-screen" class="fixed inset-0 z-[100] items-center justify-center bg-slate-950/90 backdrop-blur-md">
+        <div class="glass w-full max-w-md rounded-3xl border border-sky-400/30 p-5 sm:p-7 text-center shadow-2xl">
+            <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/15 text-4xl">🛺</div>
+            <p class="mb-1 text-[10px] font-black uppercase tracking-[0.3em] text-sky-300">Chennai Taxi Simulator</p>
+            <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white">NAMMA RIDE CHENNAI</h1>
+            <p class="mt-2 text-sm text-slate-300">Rotate your phone for the best driving experience.</p>
+            <div id="mobile-tutorial" class="mt-5 rounded-2xl border border-slate-700 bg-slate-900/80 p-4 text-left">
+                <h2 class="mb-2 text-xs font-extrabold uppercase tracking-wider text-emerald-300">Quick controls</h2>
+                <ul class="space-y-1.5 text-xs leading-relaxed text-slate-300">
+                    <li><span class="font-bold text-white">◀ / ▶</span> Hold to steer; release to straighten.</li>
+                    <li><span class="font-bold text-white">GAS</span> Hold to accelerate.</li>
+                    <li><span class="font-bold text-white">BRAKE</span> Hold to stop; <span class="font-bold text-white">REVERSE</span> Hold to back up.</li>
+                    <li><span class="font-bold text-white">HORN / CAM</span> Tap to honk or change camera.</li>
+                </ul>
+            </div>
+            <button id="mobile-play-button" type="button" class="mt-5 w-full rounded-2xl bg-emerald-400 px-5 py-4 text-base font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-[0.98]">
+                Play Game
+            </button>
+            <p class="mt-3 text-[10px] text-slate-500">Your saved rides, wallet, garage, and Chennai map are preserved.</p>
+        </div>
+    </div>
+
     <!-- TOP DRIVER HUD BAR -->
-    <div class="fixed top-0 left-0 right-0 z-20 p-2.5 sm:p-4 flex items-start justify-between pointer-events-none gap-2">
+    <div id="top-hud" class="fixed top-0 left-0 right-0 z-20 p-2.5 sm:p-4 flex items-start justify-between pointer-events-none gap-2">
         
         <!-- Top-Left: Real-Geometry GPS Minimap, Road Name & Neighbourhood -->
         <div class="glass rounded-2xl p-2 sm:p-2.5 flex flex-col items-center pointer-events-auto shadow-xl">
@@ -322,25 +435,25 @@
     </div>
 
     <!-- BOTTOM DRIVER CONTROLS & SPEEDOMETER BAR -->
-    <div class="fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-4 flex items-end justify-between pointer-events-none">
+    <div id="driver-controls" class="fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-4 flex items-end justify-between pointer-events-none">
         
         <!-- Left Touch Controls -->
-        <div class="flex items-center gap-2 pointer-events-auto">
-            <button id="touch-left" class="glass active:bg-emerald-500/30 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg">
+        <div id="touch-steering-controls" class="flex items-center gap-2 pointer-events-auto">
+            <button id="touch-left" class="touch-control glass active:bg-emerald-500/30 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg" aria-label="Steer left">
                 ◀
             </button>
-            <button id="touch-right" class="glass active:bg-emerald-500/30 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg">
+            <button id="touch-right" class="touch-control glass active:bg-emerald-500/30 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg" aria-label="Steer right">
                 ▶
             </button>
         </div>
 
         <!-- Center Duty Toggle, Digital Speedometer & Utility Controls -->
-        <div class="flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-auto">
+        <div id="driver-center-controls" class="flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-auto">
             <button id="btn-duty-toggle" class="px-6 py-2.5 sm:px-8 sm:py-3 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm tracking-wider uppercase shadow-xl pulse-online transition">
                 GO ONLINE
             </button>
 
-            <div class="glass rounded-2xl px-3 py-1.5 sm:px-4 sm:py-2 flex items-center gap-2 sm:gap-3 shadow-xl">
+            <div id="driver-utility-panel" class="glass rounded-2xl px-3 py-1.5 sm:px-4 sm:py-2 flex items-center gap-2 sm:gap-3 shadow-xl">
                 <div class="text-center">
                     <span id="hud-speed" class="mono text-lg sm:text-2xl font-black text-white">0</span>
                     <span class="text-[9px] font-bold text-slate-400 uppercase ml-0.5">km/h</span>
@@ -359,12 +472,15 @@
         </div>
 
         <!-- Right Touch Controls -->
-        <div class="flex items-center gap-2 pointer-events-auto">
-            <button id="touch-brake" class="glass active:bg-rose-500/40 active:border-rose-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-rose-400 font-black shadow-lg">
+        <div id="touch-pedals" class="flex items-center gap-2 pointer-events-auto">
+            <button id="touch-brake" class="touch-control glass active:bg-rose-500/40 active:border-rose-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-rose-400 font-black shadow-lg" aria-label="Brake">
                 <span class="text-xs">BRAKE</span>
-                <span class="text-[9px] text-slate-400">REV</span>
             </button>
-            <button id="touch-gas" class="glass active:bg-emerald-500/40 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-emerald-400 font-black shadow-lg">
+            <button id="touch-reverse" class="touch-control hidden glass active:bg-amber-500/40 active:border-amber-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex-col items-center justify-center text-amber-300 font-black shadow-lg" aria-label="Reverse">
+                <span class="text-xs">REVERSE</span>
+                <span class="text-[9px] text-slate-400">HOLD</span>
+            </button>
+            <button id="touch-gas" class="touch-control glass active:bg-emerald-500/40 active:border-emerald-400 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-emerald-400 font-black shadow-lg" aria-label="Accelerate">
                 <span class="text-xs">GAS</span>
                 <span class="text-[9px] text-slate-400">GO</span>
             </button>
@@ -795,8 +911,25 @@
     // 6. THREE.JS 3D SCENE, FLYOVER GEOMETRY & REAL CHENNAI LANDMARKS
     // ============================================================================
     const canvas = document.getElementById('game-canvas');
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const isMobileDevice = window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 760;
+    let gameStarted = !isMobileDevice;
+    const mobileStartScreen = document.getElementById('mobile-start-screen');
+    const mobileTutorial = document.getElementById('mobile-tutorial');
+    if (isMobileDevice) {
+        mobileStartScreen.classList.add('is-active');
+        if (saveState.mobileTutorialSeen === true) mobileTutorial.classList.add('hidden');
+    }
+
+    function getRenderPixelRatio() {
+        return Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2);
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: !isMobileDevice,
+        powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(getRenderPixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -813,8 +946,8 @@
     const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
     dirLight.position.set(180, 280, 140);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 1024;
-    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.mapSize.width = isMobileDevice ? 512 : 1024;
+    dirLight.shadow.mapSize.height = isMobileDevice ? 512 : 1024;
     dirLight.shadow.camera.near = 10;
     dirLight.shadow.camera.far = 700;
     const shadowBound = 240;
@@ -2091,39 +2224,105 @@
     // ============================================================================
     // 10. CONTROLS, HORN, CAMERA & CHENNAI LIGHTING CYCLE
     // ============================================================================
-    const keys = { up: false, down: false, left: false, right: false };
+    const keys = { up: false, down: false, brake: false, reverse: false, left: false, right: false };
+    const keyboardKeys = { up: false, down: false, brake: false, left: false, right: false };
+    const pointerHolds = {
+        up: new Set(),
+        down: new Set(),
+        brake: new Set(),
+        reverse: new Set(),
+        left: new Set(),
+        right: new Set()
+    };
+    const activePointerControls = new Map();
 
-    window.addEventListener('keydown', e => {
-        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
-        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
-        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
-        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
-        if (e.code === 'KeyH') triggerHorn();
-        if (e.code === 'KeyC') toggleCameraMode();
-        if (e.code === 'KeyT') toggleTimeOfDay();
+    function syncInputKey(keyName) {
+        keys[keyName] = Boolean(keyboardKeys[keyName] || pointerHolds[keyName].size);
+    }
+
+    const movementKeyByCode = {
+        ArrowUp: 'up', KeyW: 'up',
+        ArrowDown: 'down', KeyS: 'down',
+        ArrowLeft: 'left', KeyA: 'left',
+        ArrowRight: 'right', KeyD: 'right'
+    };
+
+    window.addEventListener('keydown', event => {
+        const keyName = movementKeyByCode[event.code];
+        if (keyName) {
+            keyboardKeys[keyName] = true;
+            syncInputKey(keyName);
+            event.preventDefault();
+        }
+        if (event.repeat) return;
+        if (event.code === 'KeyH') triggerHorn();
+        if (event.code === 'KeyC') toggleCameraMode();
+        if (event.code === 'KeyT') toggleTimeOfDay();
     });
 
-    window.addEventListener('keyup', e => {
-        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
-        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
-        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
-        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    window.addEventListener('keyup', event => {
+        const keyName = movementKeyByCode[event.code];
+        if (!keyName) return;
+        keyboardKeys[keyName] = false;
+        syncInputKey(keyName);
+        event.preventDefault();
     });
 
     function bindHoldButton(elId, keyName) {
         const el = document.getElementById(elId);
-        const setTrue = e => { e.preventDefault(); keys[keyName] = true; };
-        const setFalse = e => { e.preventDefault(); keys[keyName] = false; };
-        el.addEventListener('mousedown', setTrue);
-        el.addEventListener('mouseup', setFalse);
-        el.addEventListener('mouseleave', setFalse);
-        el.addEventListener('touchstart', setTrue, { passive: false });
-        el.addEventListener('touchend', setFalse, { passive: false });
+        el.addEventListener('pointerdown', event => {
+            if (event.pointerType === 'mouse' && event.button !== 0) return;
+            event.preventDefault();
+            pointerHolds[keyName].add(event.pointerId);
+            activePointerControls.set(event.pointerId, { keyName, element: el });
+            syncInputKey(keyName);
+            el.classList.add('is-pressed');
+        });
     }
     bindHoldButton('touch-gas', 'up');
-    bindHoldButton('touch-brake', 'down');
+    bindHoldButton('touch-brake', 'brake');
+    bindHoldButton('touch-reverse', 'reverse');
     bindHoldButton('touch-left', 'left');
     bindHoldButton('touch-right', 'right');
+
+    function releasePointerControl(event) {
+        const activeControl = activePointerControls.get(event.pointerId);
+        if (!activeControl) return;
+        activePointerControls.delete(event.pointerId);
+        pointerHolds[activeControl.keyName].delete(event.pointerId);
+        syncInputKey(activeControl.keyName);
+        if (pointerHolds[activeControl.keyName].size === 0) {
+            activeControl.element.classList.remove('is-pressed');
+        }
+    }
+
+    window.addEventListener('pointerup', releasePointerControl);
+    window.addEventListener('pointercancel', releasePointerControl);
+
+    function releaseAllInputs() {
+        Object.keys(keyboardKeys).forEach(keyName => { keyboardKeys[keyName] = false; });
+        Object.keys(pointerHolds).forEach(keyName => {
+            pointerHolds[keyName].clear();
+            syncInputKey(keyName);
+        });
+        activePointerControls.clear();
+        document.querySelectorAll('.touch-control.is-pressed').forEach(button => button.classList.remove('is-pressed'));
+    }
+
+    window.addEventListener('blur', releaseAllInputs);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) releaseAllInputs();
+    });
+
+    document.getElementById('mobile-play-button').addEventListener('click', () => {
+        gameStarted = true;
+        mobileStartScreen.classList.remove('is-active');
+        releaseAllInputs();
+        if (saveState.mobileTutorialSeen !== true) {
+            saveState.mobileTutorialSeen = true;
+            persistSaveState();
+        }
+    });
 
     let audioCtx = null;
     function triggerHorn() {
@@ -2282,7 +2481,10 @@
 
         if (keys.up) {
             speedMs += spec.accelRate * dt;
-        } else if (keys.down) {
+        } else if (keys.brake) {
+            if (speedMs > 0) speedMs = Math.max(0, speedMs - spec.brakeRate * dt);
+            else if (speedMs < 0) speedMs = Math.min(0, speedMs + spec.brakeRate * dt);
+        } else if (keys.down || keys.reverse) {
             if (speedMs > 0.5) speedMs -= spec.brakeRate * dt;
             else speedMs -= spec.accelRate * 0.55 * dt;
         } else {
@@ -3072,26 +3274,40 @@
         const frameDt = Math.min(0.1, (now - lastFrameTime) / 1000);
         lastFrameTime = now;
 
-        accumulator += frameDt;
-        while (accumulator >= FIXED_DT) {
-            stepPhysics50Hz(FIXED_DT);
-            accumulator -= FIXED_DT;
+        if (gameStarted) {
+            accumulator += frameDt;
+            while (accumulator >= FIXED_DT) {
+                stepPhysics50Hz(FIXED_DT);
+                accumulator -= FIXED_DT;
+            }
+
+            updateTrafficSignals(frameDt);
+            stepTrafficAI(frameDt);
+            stepMarketCrowd(frameDt);
+            updateHUDAndMission(frameDt);
+            renderMinimap();
+            renderExpandedMap();
         }
 
-        updateTrafficSignals(frameDt);
-        stepTrafficAI(frameDt);
-        stepMarketCrowd(frameDt);
-        updateHUDAndMission(frameDt);
-        renderMinimap();
-        renderExpandedMap();
         renderer.render(scene, camera);
     }
 
-    window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
+    function resizeGameViewport() {
+        const viewport = window.visualViewport;
+        const width = Math.max(1, Math.round(viewport ? viewport.width : window.innerWidth));
+        const height = Math.max(1, Math.round(viewport ? viewport.height : window.innerHeight));
+        camera.aspect = width / height;
         camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+        renderer.setPixelRatio(getRenderPixelRatio());
+        renderer.setSize(width, height);
+    }
+
+    resizeGameViewport();
+    window.addEventListener('resize', resizeGameViewport, { passive: true });
+    window.addEventListener('orientationchange', resizeGameViewport, { passive: true });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', resizeGameViewport, { passive: true });
+    }
 
     window.onload = () => {
         animate(performance.now());
