@@ -10,17 +10,27 @@
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
         body, html {
-            margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+            position: fixed; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden;
             overscroll-behavior: none; touch-action: none;
             font-family: 'Inter', sans-serif; background-color: #0b1120; color: #f8fafc;
         }
         #game-canvas {
             position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none;
+            -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
         }
         #full-map-canvas { touch-action: none; }
         #mobile-start-screen { display: none; }
         #mobile-start-screen.is-active { display: flex; }
-        .touch-control { touch-action: none; -webkit-tap-highlight-color: transparent; }
+        #touch-left, #touch-right, #touch-brake, #touch-reverse, #touch-gas {
+            touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+        }
+        .touch-control {
+            touch-action: none; -webkit-user-select: none; user-select: none;
+            -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+        }
+        #garage-modal, #settings-modal, #costs-modal {
+            overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+        }
         .touch-control.is-pressed { transform: scale(0.94); filter: brightness(1.25); }
         .mono { font-family: 'JetBrains Mono', monospace; }
         .glass {
@@ -28,6 +38,32 @@
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             border: 1px solid rgba(148, 163, 184, 0.22);
+        }
+        #hud-zone-label {
+            bottom: 3px;
+            left: 3px;
+            right: 3px;
+            display: flex;
+            min-height: 24px;
+            align-items: center;
+            justify-content: center;
+            padding: 4px 5px;
+            border: 1px solid rgba(52, 211, 153, 0.8);
+            border-radius: 8px;
+            background: rgba(2, 6, 23, 0.96);
+            color: #f8fafc;
+            font-size: clamp(10px, 2.3vw, 13px);
+            font-weight: 900;
+            line-height: 1.05;
+            letter-spacing: 0.02em;
+            text-align: center;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+            white-space: normal;
+            overflow-wrap: anywhere;
+            pointer-events: none;
+        }
+        #hud-zone-label.is-long {
+            font-size: clamp(8px, 1.3vw, 10px);
         }
         #mobile-start-screen {
             padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
@@ -441,7 +477,7 @@
         #garage-modal { z-index: 120; }
     </style>
 </head>
-<body class="relative overflow-hidden">
+<body class="overflow-hidden">
 
     <!-- 3D Three.js Canvas -->
     <canvas id="game-canvas"></canvas>
@@ -593,7 +629,7 @@
                 <div class="absolute top-1 left-1 right-1 text-[8px] sm:text-[9px] font-bold text-center bg-slate-950/80 text-sky-300 rounded px-1 py-0.5 truncate" id="hud-road-label">
                     ARCOT ROAD
                 </div>
-                <div class="absolute bottom-1 left-1 right-1 text-[9px] sm:text-[10px] font-extrabold text-center bg-slate-900/90 text-emerald-400 rounded px-1 py-0.5 truncate" id="hud-zone-label">
+                <div class="absolute bottom-1 left-1 right-1" id="hud-zone-label" aria-label="Current Chennai area" aria-live="polite">
                     PORUR JUNCTION
                 </div>
             </div>
@@ -1442,8 +1478,8 @@
         ? saveState.graphicsQuality
         : 'standard';
     function getRenderPixelRatio() {
-        const pixelRatioCap = graphicsQuality === 'low' ? 1 : (graphicsQuality === 'high' ? (isMobileDevice ? 1.5 : 2) : (isMobileDevice ? 1.25 : 1.5));
-        return Math.min(window.devicePixelRatio || 1, pixelRatioCap);
+        const qualityCap = graphicsQuality === 'low' ? 1 : (graphicsQuality === 'high' ? (isMobileDevice ? 1.5 : 2) : (isMobileDevice ? 1.25 : 1.5));
+        return Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2, qualityCap);
     }
 
     const renderer = new THREE.WebGLRenderer({
@@ -1453,7 +1489,7 @@
     });
     renderer.setPixelRatio(getRenderPixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = graphicsQuality !== 'low';
+    renderer.shadowMap.enabled = !isMobileDevice && graphicsQuality !== 'low';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.89;
@@ -1464,7 +1500,7 @@
         graphicsQuality = level;
         saveState.graphicsQuality = level;
         persistSaveState();
-        renderer.shadowMap.enabled = level !== 'low';
+        renderer.shadowMap.enabled = !isMobileDevice && level !== 'low';
         renderer.setPixelRatio(getRenderPixelRatio());
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.querySelectorAll('[data-quality]').forEach(button => {
@@ -2611,6 +2647,10 @@
         playerRoot.position.z + Math.cos(playerRoot.rotation.y) * 8 - Math.sin(playerRoot.rotation.y) * 4
     );
     camera.lookAt(playerRoot.position.x, 0.9, playerRoot.position.z);
+    const smoothCamPos = camera.position.clone();
+    const smoothCamLook = new THREE.Vector3(playerRoot.position.x, 0.9, playerRoot.position.z);
+    const desiredCamPos = new THREE.Vector3();
+    const desiredCamLook = new THREE.Vector3();
 
     // ============================================================================
     // 8. PICKUP & DROP BEACON MARKERS
@@ -2975,10 +3015,14 @@
         el.addEventListener('pointerdown', event => {
             if (event.pointerType === 'mouse' && event.button !== 0) return;
             event.preventDefault();
+            el.setPointerCapture(event.pointerId);
             pointerHolds[keyName].add(event.pointerId);
             activePointerControls.set(event.pointerId, { keyName, element: el });
             syncInputKey(keyName);
             el.classList.add('is-pressed');
+        });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(eventName => {
+            el.addEventListener(eventName, releasePointerControl);
         });
     }
     bindHoldButton('touch-gas', 'up');
@@ -3009,6 +3053,9 @@
             syncInputKey(keyName);
         });
         activePointerControls.clear();
+        steerValue = 0;
+        throttleValue = 0;
+        brakeValue = 0;
         document.querySelectorAll('.touch-control.is-pressed').forEach(button => button.classList.remove('is-pressed'));
     }
 
@@ -3151,12 +3198,18 @@
     let steadyTimer = 0;
     let currentLean = 0;
     let currentPitch = 0;
-    let steeringAngle = 0;
+    let steerValue = 0;
+    let throttleValue = 0;
+    let brakeValue = 0;
     let lateralVelocityMs = 0;
     let currentGear = 1;
     let gearShiftCooldown = 0;
     let vehicleDamage = Math.max(0, Math.min(100, Number(saveState.vehicleDamage) || 0));
     let collisionCooldown = 0;
+    const physPrev = {
+        x: playerRoot.position.x, y: playerRoot.position.y, z: playerRoot.position.z, rotY: playerRoot.rotation.y
+    };
+    const physCurr = { ...physPrev };
 
     let toastTimeout = null;
     function showTelemetryToast(msg, colorClass = 'bg-rose-600/90 border-rose-400/50') {
@@ -3230,6 +3283,17 @@
     });
 
     function stepPhysics50Hz(dt) {
+        physPrev.x = physCurr.x;
+        physPrev.y = physCurr.y;
+        physPrev.z = physCurr.z;
+        physPrev.rotY = physCurr.rotY;
+        playerRoot.position.set(physCurr.x, physCurr.y, physCurr.z);
+        playerRoot.rotation.y = physCurr.rotY;
+
+        const inputBlend = 1 - Math.exp(-12 * dt);
+        throttleValue += ((keys.up ? 1 : 0) - throttleValue) * inputBlend;
+        brakeValue += ((keys.brake ? 1 : 0) - brakeValue) * inputBlend;
+
         const spec = getCurrentVehicle();
         const hasFuel = saveState.fuelFraction > 0.001;
         const maxSpeedMs = (hasFuel ? spec.topSpeedKmh : 24) / 3.6 * Math.max(0.58, 1 - vehicleDamage * 0.004);
@@ -3252,13 +3316,13 @@
         const brakeGrip = isRaining ? 0.66 : 1;
         const damageTorque = Math.max(0.5, 1 - vehicleDamage * 0.006);
 
-        if (keys.up) {
+        if (keys.up || (!keys.brake && !keys.down && !keys.reverse && throttleValue > 0.001)) {
             const torqueCurve = Math.max(0.28, 1 - (speedKmh / Math.max(1, spec.topSpeedKmh)) ** 2 * 0.68);
-            speedMs += spec.accelRate * torqueCurve * damageTorque * (isRaining ? 0.9 : 1) * dt;
-        } else if (keys.brake) {
+            speedMs += spec.accelRate * torqueCurve * damageTorque * (isRaining ? 0.9 : 1) * throttleValue * dt;
+        } else if (brakeValue > 0.001) {
             const absPulse = 0.91 + Math.abs(Math.sin(performance.now() * 0.018)) * 0.09;
-            if (speedMs > 0) speedMs = Math.max(0, speedMs - spec.brakeRate * brakeGrip * absPulse * dt);
-            else if (speedMs < 0) speedMs = Math.min(0, speedMs + spec.brakeRate * brakeGrip * absPulse * dt);
+            if (speedMs > 0) speedMs = Math.max(0, speedMs - spec.brakeRate * brakeGrip * absPulse * brakeValue * dt);
+            else if (speedMs < 0) speedMs = Math.min(0, speedMs + spec.brakeRate * brakeGrip * absPulse * brakeValue * dt);
         } else if (keys.down || keys.reverse) {
             if (speedMs > 0.5) speedMs = Math.max(0, speedMs - spec.brakeRate * brakeGrip * dt);
             else speedMs -= spec.accelRate * 0.45 * dt;
@@ -3287,14 +3351,17 @@
 
         // Steering, 2W Lean & 4W Suspension Pitch/Roll
         const steerTarget = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-        steeringAngle += (steerTarget - steeringAngle) * Math.min(1, dt * (steerTarget === 0 ? 3.2 : 2.4));
-        const steerInput = steeringAngle;
+        const steerBlend = 1 - Math.exp(-(steerTarget === 0 ? 12 : 10) * dt);
+        steerValue += (steerTarget - steerValue) * steerBlend;
+        const steerInput = steerValue;
         const speedFactor = Math.min(1, Math.abs(speedMs) / 4.5);
+        const speedRatio = Math.min(1, Math.abs(speedMs) / Math.max(0.1, maxSpeedMs));
+        const turnRateAtSpeed = spec.turnRate * (1 - 0.45 * speedRatio);
         const reverseSign = speedMs >= -0.05 ? 1 : -1;
         const steeringGrip = isRaining ? 0.76 : 1;
-        playerRoot.rotation.y += steerInput * spec.turnRate * speedFactor * steeringGrip * reverseSign * dt;
+        playerRoot.rotation.y += steerInput * turnRateAtSpeed * speedFactor * steeringGrip * reverseSign * dt;
 
-        const lateralAcceleration = steerInput * speedMs * spec.turnRate * speedFactor * (1 - wetGrip) * 0.3;
+        const lateralAcceleration = steerInput * speedMs * turnRateAtSpeed * speedFactor * (1 - wetGrip) * 0.3;
         lateralVelocityMs += lateralAcceleration * dt;
         lateralVelocityMs *= Math.exp(-(isRaining ? 1.05 : 3.8) * dt);
         lateralVelocityMs = Math.max(-4.5, Math.min(4.5, lateralVelocityMs));
@@ -3322,13 +3389,13 @@
 
         // Smooth Flyover Deck Elevation Tracking
         const targetY = getFlyoverElevationAt(playerRoot.position.x, playerRoot.position.z, playerRoot.position.y);
-        playerRoot.position.y += (targetY - playerRoot.position.y) * Math.min(1, dt * 16);
+        playerRoot.position.y += (targetY - playerRoot.position.y) * (1 - Math.exp(-14 * dt));
 
         if (penaltyCooldown > 0) penaltyCooldown -= dt;
         if (collisionCooldown > 0) collisionCooldown -= dt;
 
         const jerk = Math.abs((longAccel - prevAccelMs2) / dt);
-        const lateralG = Math.abs(speedMs * steerInput * spec.turnRate * speedFactor / Math.max(0.5, wetGrip));
+        const lateralG = Math.abs(speedMs * steerInput * turnRateAtSpeed * speedFactor / Math.max(0.5, wetGrip));
         prevSpeedMs = speedMs;
         prevAccelMs2 = longAccel;
 
@@ -3403,6 +3470,11 @@
         playerBrakeLightMaterials.forEach(material => {
             material.emissiveIntensity = braking ? 1.8 : 0.12;
         });
+
+        physCurr.x = playerRoot.position.x;
+        physCurr.y = playerRoot.position.y;
+        physCurr.z = playerRoot.position.z;
+        physCurr.rotY = playerRoot.rotation.y;
     }
 
     // ============================================================================
@@ -4102,7 +4174,13 @@
             const d = Math.hypot(playerRoot.position.x - n.x, playerRoot.position.z - n.z);
             if (d < minNodeDist) { minNodeDist = d; closestNode = n; }
         });
-        document.getElementById('hud-zone-label').textContent = closestNode.area.toUpperCase();
+        const zoneLabel = document.getElementById('hud-zone-label');
+        const areaName = closestNode.area.toUpperCase();
+        if (zoneLabel.textContent !== areaName) {
+            zoneLabel.textContent = areaName;
+            zoneLabel.title = `Current area: ${closestNode.area}`;
+            zoneLabel.classList.toggle('is-long', areaName.length > 10);
+        }
 
         let closestRoad = CHENNAI_ROADS[0];
         let minRoadDist = Infinity;
@@ -4193,19 +4271,20 @@
             ? (spec.modelType === 'scooter' ? 3.4 : 4.4 + spec.height * 0.65)
             : (cameraMode === 1 ? spec.height + 0.75 : 13.5);
 
-        const desiredCamX = playerRoot.position.x - Math.sin(playerRoot.rotation.y) * camDist;
-        const desiredCamZ = playerRoot.position.z - Math.cos(playerRoot.rotation.y) * camDist;
-        const desiredCamY = playerRoot.position.y + camHeight;
-
-        camera.position.x += (desiredCamX - camera.position.x) * Math.min(1, dt * 8.5);
-        camera.position.z += (desiredCamZ - camera.position.z) * Math.min(1, dt * 8.5);
-        camera.position.y += (desiredCamY - camera.position.y) * Math.min(1, dt * 8.5);
-
-        camera.lookAt(
+        desiredCamPos.set(
+            playerRoot.position.x - Math.sin(playerRoot.rotation.y) * camDist,
+            playerRoot.position.y + camHeight,
+            playerRoot.position.z - Math.cos(playerRoot.rotation.y) * camDist
+        );
+        desiredCamLook.set(
             playerRoot.position.x + Math.sin(playerRoot.rotation.y) * 10,
             playerRoot.position.y + 1.4,
             playerRoot.position.z + Math.cos(playerRoot.rotation.y) * 10
         );
+        smoothCamPos.lerp(desiredCamPos, 1 - Math.exp(-12 * dt));
+        smoothCamLook.lerp(desiredCamLook, 1 - Math.exp(-16 * dt));
+        camera.position.copy(smoothCamPos);
+        camera.lookAt(smoothCamLook);
 
         dirLight.position.set(playerRoot.position.x + 120, 220, playerRoot.position.z + 90);
         dirLight.target.position.copy(playerRoot.position);
@@ -4239,9 +4318,24 @@
                 accumulator -= FIXED_DT;
             }
 
+            playerRoot.position.set(physCurr.x, physCurr.y, physCurr.z);
+            playerRoot.rotation.y = physCurr.rotY;
             updateTrafficSignals(frameDt);
             stepTrafficAI(frameDt);
             stepMarketCrowd(frameDt);
+
+            const alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
+            playerRoot.position.set(
+                physPrev.x + (physCurr.x - physPrev.x) * alpha,
+                physPrev.y + (physCurr.y - physPrev.y) * alpha,
+                physPrev.z + (physCurr.z - physPrev.z) * alpha
+            );
+            const rotationDelta = Math.atan2(
+                Math.sin(physCurr.rotY - physPrev.rotY),
+                Math.cos(physCurr.rotY - physPrev.rotY)
+            );
+            playerRoot.rotation.y = physPrev.rotY + rotationDelta * alpha;
+
             updateHUDAndMission(frameDt);
             updateRain(frameDt);
             renderMinimap();
